@@ -171,6 +171,11 @@ class View:
         except asyncio.QueueFull:
             self._dropped_slow += 1
 
+    @property
+    def buffered(self) -> int:
+        """Records held right now (API streams bring their own buffer)."""
+        return len(self._buffer)
+
     def _visible(self) -> list[FlowRecord]:
         records = self._buffer.snapshot()
         if self._feeds is None:
@@ -210,8 +215,9 @@ class Hub:
         self._recent: deque = deque(maxlen=_RECENT_MAX)
 
     # ── Views (WebSocket sessions) ────────────────────────────────
-    def register(self) -> View:
-        view = View()
+    def register(self, view: View | None = None) -> View:
+        """Add a new view, or one that already exists (``logapi/streams.py``)."""
+        view = view if view is not None else View()
         self._views.add(view)
         return view
 
@@ -263,7 +269,7 @@ class Hub:
             "other_lines": self._other_lines,
             "active_views": len(self._views),
             # Total number of matches currently held across all active views.
-            "buffered": sum(len(v._buffer) for v in self._views),
+            "buffered": sum(v.buffered for v in self._views),
         }
 
     def feed_health(self) -> list[dict]:

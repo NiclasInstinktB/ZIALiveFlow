@@ -1,4 +1,4 @@
-import type { AdIdentity, AdminStatus, AdminUser, AppSettings, AuditResponse, DirectoryResult, FlowRecord, Group, LdapConfig, LogResponse, Me, MemberType, OidcConfig, QueryChip, UpdateCheck, UpdateStatus } from "./types";
+import type { AdIdentity, AdminStatus, AdminUser, ApiUser, ApiUserCatalog, ApiUserValues, AppSettings, AuditResponse, DirectoryResult, FlowRecord, Group, LdapConfig, LogResponse, Me, MemberType, OidcConfig, QueryChip, UpdateCheck, UpdateStatus } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -152,6 +152,28 @@ export const api = {
       request<DirectoryResult>(
         `/api/admins/directory?q=${encodeURIComponent(q)}&kind=${kind}&limit=${limit}`,
       ),
+  },
+
+  // API users (permission "api_users"). The secret only comes back on create and rotate.
+  apiUsers: {
+    list: () => request<{ users: ApiUser[]; catalog: ApiUserCatalog }>("/api/admin/api-users"),
+    create: (username: string, values: ApiUserValues) =>
+      request<{ user: ApiUser; secret: string }>("/api/admin/api-users", {
+        method: "POST",
+        body: JSON.stringify({ username, ...values }),
+      }),
+    update: (username: string, changes: Partial<ApiUserValues>) =>
+      request<{ user: ApiUser }>(`/api/admin/api-users/${encodeURIComponent(username)}`, {
+        method: "PUT",
+        body: JSON.stringify(changes),
+      }),
+    rotate: (username: string) =>
+      request<{ user: ApiUser; secret: string }>(
+        `/api/admin/api-users/${encodeURIComponent(username)}/secret`,
+        { method: "POST" },
+      ),
+    remove: (username: string) =>
+      request<{ status: string }>(`/api/admin/api-users/${encodeURIComponent(username)}`, { method: "DELETE" }),
   },
 
   // Admin-Backend: Status/Diagnose + Einstellungen + Update (nur Admins)

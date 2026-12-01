@@ -19,10 +19,11 @@ PERM_ACCOUNTS = "accounts"  # manage accounts
 PERM_LDAP = "ldap"          # configure AD/LDAP
 PERM_AUDIT = "audit"        # view the audit log
 PERM_UPDATE = "update"      # trigger a self-update
+PERM_API_USERS = "api_users"  # manage API users and their rights
 
 PERMISSIONS: tuple[str, ...] = (
     PERM_LOGS, PERM_LOGS_OBF, PERM_OVERVIEW, PERM_SETTINGS, PERM_ACCOUNTS,
-    PERM_LDAP, PERM_AUDIT, PERM_UPDATE,
+    PERM_LDAP, PERM_AUDIT, PERM_UPDATE, PERM_API_USERS,
 )
 
 PERMISSION_LABELS: dict[str, str] = {
@@ -34,6 +35,7 @@ PERMISSION_LABELS: dict[str, str] = {
     PERM_LDAP: "AD/LDAP",
     PERM_AUDIT: "Audit log",
     PERM_UPDATE: "Update",
+    PERM_API_USERS: "Manage API users",
 }
 
 ALL_PERMISSIONS: frozenset[str] = frozenset(PERMISSIONS)

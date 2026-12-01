@@ -20,6 +20,8 @@ ring buffer and expire after a configurable retention window.
   single sign-on (OpenID Connect). Granular permissions, including a view that masks all
   personal data for people who may analyse network problems but must not see who was
   involved.
+- **Log API.** Other systems can read the live logs over a stream, with separate rights
+  for every API user. See [docs/API.md](docs/API.md).
 - **Configurable at runtime.** Almost everything is editable in the admin backend rather
   than in files: branding, language, ports, retention, session behaviour, feed time zone,
   allowlists, audit retention.
@@ -46,6 +48,7 @@ ring buffer and expire after a configurable retention window.
 - [Screenshots](#screenshots)
 - [Languages](#languages)
 - [Permissions and the admin backend](#permissions-and-the-admin-backend)
+- [Log API](#log-api)
 - [Command line administration](#command-line-administration)
 - [Configuration](#configuration)
 - [Security and data protection](#security-and-data-protection)
@@ -344,6 +347,7 @@ no access. An administrator is simply someone who holds all of them.
 | `ldap` | Directory and single sign-on configuration |
 | `audit` | The audit log |
 | `update` | Triggering a self update |
+| `api_users` | Managing API users. You cannot give them more insight into the logs than you have yourself |
 
 **You can only grant a permission you hold yourself.** Because that rule can lock everyone
 out (delete the last group holding `accounts` and nobody can repair it), `SUPERADMIN_USERS`
@@ -381,6 +385,26 @@ The bind password and the client secret are stored encrypted and never returned 
 
 A directory user is created as an account automatically on first sign-in, with no local
 password. Disabling that account blocks access even with a valid directory login.
+
+---
+
+## Log API
+
+Other systems can read the live logs as an **API user**, over an NDJSON stream. Under
+**API** in the admin backend you decide for each of them:
+
+- all fields in plain text, or no personal data
+- every source IP, or only certain IPs, networks and ranges
+- which feeds and filter fields it may use, and whether it needs a source IP at all
+- how many records, streams and minutes it gets, or no limit
+- where it may connect from, and until when
+
+The defaults are tight: no personal data, a source IP for every stream, and local access
+only. Endpoints, error codes and an example are in [docs/API.md](docs/API.md). Read the part
+about reverse proxies there before you run this behind one.
+
+FastAPI's generated pages (`/docs`, `/redoc` and `/openapi.json`) are switched off, because
+they would be open to anyone without signing in.
 
 ---
 
@@ -437,6 +461,9 @@ See [.env.example](.env.example) for every value with an explanation.
   `backend/data/audit/`, and files older than `AUDIT_RETENTION_DAYS` are deleted
   automatically.
 - The WebSocket validates the same session cookie as the REST API.
+- **API users** are separate from accounts. They use their own short-lived tokens, and only
+  a hash of the secret is stored. Changing their rights ends running streams. Sign-ins and
+  streams are recorded in the audit log.
 - Behind TLS, set `SESSION_COOKIE_SECURE=true`. On plain http it has to be false, otherwise
   the browser discards the cookie and every sign-in appears to fail.
 - The ingest ports accept feed data without authentication, because NSS does not offer any.

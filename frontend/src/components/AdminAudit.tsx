@@ -11,12 +11,22 @@ const EVENT_KEYS: Record<string, string> = {
   login_failure: "audit.event.loginFailure",
   logout: "audit.event.logout",
   search: "audit.event.search",
+  api_login_success: "audit.event.apiLoginSuccess",
+  api_login_failure: "audit.event.apiLoginFailure",
+  api_stream_start: "audit.event.apiStreamStart",
+  api_stream_end: "audit.event.apiStreamEnd",
+  api_user_change: "audit.event.apiUserChange",
 };
 const EVENT_SEV: Record<string, string> = {
   login_success: "good",
   login_failure: "bad",
   logout: "info",
   search: "warn",
+  api_login_success: "good",
+  api_login_failure: "bad",
+  api_stream_start: "warn",
+  api_stream_end: "info",
+  api_user_change: "warn",
 };
 
 export function AdminAudit() {
@@ -71,6 +81,11 @@ export function AdminAudit() {
           <option value="login_failure">{t("audit.event.loginFailure")}</option>
           <option value="logout">{t("audit.event.logout")}</option>
           <option value="search">{t("audit.event.search")}</option>
+          <option value="api_login_success">{t("audit.event.apiLoginSuccess")}</option>
+          <option value="api_login_failure">{t("audit.event.apiLoginFailure")}</option>
+          <option value="api_stream_start">{t("audit.event.apiStreamStart")}</option>
+          <option value="api_stream_end">{t("audit.event.apiStreamEnd")}</option>
+          <option value="api_user_change">{t("audit.event.apiUserChange")}</option>
         </select>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
           <option value={1}>{t("audit.lastDay")}</option>

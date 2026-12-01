@@ -30,6 +30,13 @@ LOGIN_OK = "login_success"
 LOGIN_FAIL = "login_failure"
 LOGOUT = "logout"
 SEARCH = "search"
+# Log API (backend/logapi). The user is "api:<name>" there, except for changes to an
+# API user, which are made by a person.
+API_LOGIN_OK = "api_login_success"
+API_LOGIN_FAIL = "api_login_failure"
+API_STREAM_START = "api_stream_start"
+API_STREAM_END = "api_stream_end"
+API_USER_CHANGE = "api_user_change"
 
 
 def client_ip(headers: Mapping[str, str], fallback: str = "") -> str:

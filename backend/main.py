@@ -19,8 +19,10 @@ from backend import runtime  # sets the process start time (uptime)  # noqa: F40
 from backend import audit, chips_store, ldap_config, oidc_config, settings_store
 from backend.api import (
     admin_routes,
+    apiuser_routes,
     auth_routes,
     chips_routes,
+    logapi_routes,
     prefs_routes,
     sso_routes,
     stream_routes,
@@ -29,6 +31,7 @@ from backend.auth.store import get_admin_store
 from backend.config import PROJECT_ROOT, settings
 from backend.ingest.tcp_server import start_ingest, stop_ingest
 from backend.ingest.timestamps import zone_label
+from backend.logapi.streams import install_shutdown_hook
 from backend.logging_config import get_logger, setup_logging
 
 setup_logging()
@@ -117,8 +120,12 @@ async def lifespan(app: FastAPI):
     # Start the TCP feed listeners.
     await start_ingest()
 
+    # End the API streams on the stop signal, a restart would wait for them forever.
+    remove_shutdown_hook = install_shutdown_hook()
+
     yield
 
+    remove_shutdown_hook()
     await stop_ingest()
     log.info("app.shutdown")
 
@@ -129,6 +136,11 @@ def create_app() -> FastAPI:
         version=APP_VERSION,
         description="Live troubleshooting for ZIA web and firewall logs (NSS stream, filtered, scored).",
         lifespan=lifespan,
+        # FastAPI serves these to anyone, no sign-in needed, and they list every
+        # route we have. The contract for API clients is in docs/API.md.
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
 
     # "*" together with credentials is not "open to everyone", it is worse than it
@@ -175,6 +187,8 @@ def create_app() -> FastAPI:
     app.include_router(chips_routes.router)
     app.include_router(stream_routes.router)
     app.include_router(admin_routes.router)
+    app.include_router(apiuser_routes.router)
+    app.include_router(logapi_routes.router)
 
     # Serve the frontend build (if present) under /, for a single-origin deployment.
     dist = PROJECT_ROOT / "frontend" / "dist"

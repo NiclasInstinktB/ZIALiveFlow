@@ -246,6 +246,36 @@ export interface AppSettings {
   read_only: Record<string, string | number | boolean>;
 }
 
+// ── API users, see docs/API.md ─────────────────────────────────────
+export type ApiLimitKey = "max_records" | "max_streams" | "max_minutes";
+export interface ApiUserValues extends Record<ApiLimitKey, number> {
+  enabled: boolean;
+  note: string;
+  personal_data: boolean;
+  unfiltered: boolean;
+  all_ips: boolean;
+  src_ips: string[];
+  feeds: string[];
+  filter_fields: string[];
+  client_ips: string[];
+  expires_on: string | null;
+}
+export interface ApiUser extends ApiUserValues {
+  username: string;
+  created_at: string;
+  created_by: string;
+  last_login: string | null;
+  expired: boolean;
+  active_streams: number;
+}
+export interface ApiUserCatalog {
+  feeds: string[];
+  filter_fields: string[];
+  personal_fields: string[];
+  limits: Record<ApiLimitKey, number>;
+  defaults: ApiUserValues;
+}
+
 // ── AD/LDAP configuration (admin backend) ──────────────────────────
 // Connection and service account only. The bind password is write-only: the backend
 // returns just ldap_bind_password_set, never the value. On save, leaving the field out

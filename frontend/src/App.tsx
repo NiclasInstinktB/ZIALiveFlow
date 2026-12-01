@@ -13,10 +13,11 @@ import { AdminLdap } from "./components/AdminLdap";
 import { AdminSso } from "./components/AdminSso";
 import { AdminAudit } from "./components/AdminAudit";
 import { AdminUpdate } from "./components/AdminUpdate";
+import { AdminApiUsers } from "./components/AdminApiUsers";
 import { Account } from "./components/Account";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 
-type Tab = "live" | "view" | "overview" | "settings" | "ldap" | "admins" | "audit" | "update" | "account";
+type Tab = "live" | "view" | "overview" | "settings" | "ldap" | "admins" | "api" | "audit" | "update" | "account";
 
 interface TabDef {
   key: Tab;
@@ -37,6 +38,7 @@ const TABS: TabDef[] = [
   { key: "settings", labelKey: "nav.settings", perms: ["settings"] },
   { key: "ldap", labelKey: "nav.ldap", perms: ["ldap"] },
   { key: "admins", labelKey: "nav.accounts", perms: ["accounts"] },
+  { key: "api", labelKey: "nav.api", perms: ["api_users"] },
   { key: "audit", labelKey: "nav.audit", perms: ["audit"] },
   { key: "update", labelKey: "nav.update", perms: ["update"] },
   { key: "account", labelKey: "nav.account" },
@@ -144,6 +146,7 @@ export function App() {
           </>
         )}
         {active === "admins" && can(["accounts"]) && <AdminUsers me={me} />}
+        {active === "api" && can(["api_users"]) && <AdminApiUsers />}
         {active === "audit" && can(["audit"]) && <AdminAudit />}
         {active === "update" && can(["update"]) && <AdminUpdate />}
         {active === "account" && <Account me={me} />}

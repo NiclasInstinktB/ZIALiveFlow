@@ -3,6 +3,17 @@
 Newest version first. Versions are tagged `vX.Y.Z`, the middle number goes up for
 features, the last one for fixes in between.
 
+## v0.51.0
+
+Other systems can read the live logs over an API.
+
+- New API tab with API users (permission `api_users`). Each one has its own rights: with or without personal data, all or certain source IPs, feeds, filter fields, limits (also unlimited), client IPs and an expiry date.
+- New log stream, one JSON object per line. Every stream needs a source IP, unless the API user may stream without one.
+- API users can only connect locally, or over https from addresses you list. Behind a reverse proxy, read the section about connecting in docs/API.md first.
+- API tokens do not work for the UI, and UI sessions do not work for the API. Only a hash of the secret is stored.
+- API sign-ins, streams and changes to API users show up in the audit log.
+- `/docs`, `/redoc` and `/openapi.json` are switched off. They were open to anyone without signing in.
+
 ## v0.50.1
 
 - deploy/venv.sh and install.py install the requirements with `--upgrade --upgrade-strategy eager`. A reused venv used to keep old transitive dependencies (anyio, h11, idna, certifi and so on) as long as they still satisfied the pins, so security scans kept flagging them. They now move to the newest version that fits on every update.
