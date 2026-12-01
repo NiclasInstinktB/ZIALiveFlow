@@ -30,6 +30,7 @@ yarn-error.log*
 # ── Runtime data (host-specific, contains password hashes) ──────────
 backend/data/
 logs/
+/local_testdata/
 
 # ── Server artifacts (in case the repo lives in the service HOME) ───
 .ssh/

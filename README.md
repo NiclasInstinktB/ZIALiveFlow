@@ -22,6 +22,9 @@ ring buffer and expire after a configurable retention window.
   involved.
 - **Log API.** Other systems can read the live logs over a stream, with separate rights
   for every API user. See [docs/API.md](docs/API.md).
+- **Top Talker.** Rank the top 10 by total, transmitted or received bytes using the live
+  filters, search and chips. Repeated destinations are aggregated. Switch between bar,
+  pie and doughnut charts; circular-chart percentages refer to the displayed top 10.
 - **Configurable at runtime.** Almost everything is editable in the admin backend rather
   than in files: branding, language, ports, retention, session behaviour, feed time zone,
   allowlists, audit retention.

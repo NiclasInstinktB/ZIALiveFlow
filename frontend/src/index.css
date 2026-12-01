@@ -705,6 +705,129 @@ label {
   padding: var(--sp-4) var(--sp-5);
   flex: none;
 }
+.charts-panel {
+  flex: 1;
+  min-height: 240px;
+  overflow: auto;
+}
+.charts-head,
+.charts-controls,
+.charts-summary,
+.chart-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+.charts-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.charts-controls {
+  flex-wrap: wrap;
+}
+.chart-circular-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-5);
+}
+.chart-figure {
+  flex: 0 1 300px;
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+}
+.chart-circle {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.chart-doughnut {
+  position: relative;
+}
+.chart-doughnut::after {
+  content: "";
+  position: absolute;
+  inset: 25%;
+  border-radius: 50%;
+  background: var(--surface);
+}
+.chart-figure figcaption {
+  margin-top: var(--sp-3);
+}
+.chart-legend {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.chart-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.charts-head h2,
+.charts-head p {
+  margin: 0;
+}
+.charts-head p {
+  margin-top: var(--sp-2);
+}
+.charts-controls label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.charts-summary {
+  margin: var(--sp-5) 0;
+  flex-wrap: wrap;
+}
+.charts-summary > div {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 150px;
+}
+.chart-bars {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
+.chart-row {
+  min-width: 0;
+}
+.chart-rank,
+.chart-value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.chart-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-track {
+  height: 8px;
+  margin: var(--sp-2) 0 0 calc(1ch + var(--sp-4));
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.chart-fill {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: var(--info);
+}
+.chart-count {
+  margin: var(--sp-1) 0 0 calc(1ch + var(--sp-4));
+  font-size: var(--fs-xs);
+}
 .toolbar-actions,
 .row-actions,
 .form-actions,

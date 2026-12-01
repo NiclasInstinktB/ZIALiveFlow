@@ -531,10 +531,12 @@ export function LiveView({
   retentionMinutes,
   userDomain,
   obfuscated,
+  charts,
 }: {
   retentionMinutes: number;
   userDomain: string;
   obfuscated: boolean;
+  charts: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const selectableFields = useMemo(() => allowedFilterFields(obfuscated), [obfuscated]);
@@ -1560,7 +1562,10 @@ export function LiveView({
         </div>
       )}
 
-      {/* ── Live table ─────────────────────────────────────────── */}
+      {charts ? (
+        <TrafficCharts records={visible} obfuscated={obfuscated} />
+      ) : (
+      /* ── Live table ─────────────────────────────────────────── */
       <div className="table-wrap panel">
         <table className="flow-table fixed" style={{ width: tableWidth }}>
           <colgroup>
@@ -1674,11 +1679,161 @@ export function LiveView({
           </tbody>
         </table>
       </div>
+      )}
 
       {editing && (
         <ChipEditor initial={editing} canGlobal={canEditGlobal} onSave={saveChip} onClose={() => setEditing(null)} />
       )}
     </div>
+  );
+}
+
+type ChartDimension = "target" | "host" | "dst_ip" | "src_ip" | "user" | "app_name";
+type ChartMetric = "total" | "tx" | "rx";
+type ChartStyle = "bar" | "pie" | "doughnut";
+
+const CHART_COLORS = [
+  "#2563eb", "#ea580c", "#16a34a", "#9333ea", "#dc2626",
+  "#0891b2", "#ca8a04", "#db2777", "#4f46e5", "#0d9488",
+];
+
+function TrafficCharts({ records, obfuscated }: { records: FlowRecord[]; obfuscated: boolean }) {
+  const { t, i18n } = useTranslation();
+  const [dimension, setDimension] = useState<ChartDimension>("target");
+  const [metric, setMetric] = useState<ChartMetric>("total");
+  const [chartStyle, setChartStyle] = useState<ChartStyle>("bar");
+  const dimensions: { value: ChartDimension; label: string }[] = [
+    { value: "target", label: t("charts.target") },
+    { value: "host", label: t("charts.host") },
+    { value: "dst_ip", label: t("charts.destinationIp") },
+    { value: "src_ip", label: t("charts.sourceIp") },
+    ...(!obfuscated ? [{ value: "user" as const, label: t("charts.user") }] : []),
+    { value: "app_name", label: t("charts.app") },
+  ];
+
+  const totals = useMemo(() => {
+    const groups = new Map<string, { label: string; bytes: number; count: number }>();
+    for (const record of records) {
+      const rawLabel = dimension === "target"
+        ? record.target || record.host || record.dst_ip || record.server_ip
+        : record[dimension];
+      const label = rawLabel.trim() || t("charts.unknown");
+      const key = label.toLowerCase();
+      const current = groups.get(key) ?? { label, bytes: 0, count: 0 };
+      const bytes = metric === "tx" ? record.bytes_tx : metric === "rx" ? record.bytes_rx : record.bytes_tx + record.bytes_rx;
+      current.bytes += Number.isFinite(bytes) ? bytes : 0;
+      current.count += 1;
+      groups.set(key, current);
+    }
+    return [...groups.values()].sort((a, b) => b.bytes - a.bytes || a.label.localeCompare(b.label)).slice(0, 10);
+  }, [records, dimension, metric, t]);
+
+  const totalBytes = useMemo(
+    () => records.reduce((sum, record) => sum + record.bytes_tx + record.bytes_rx, 0),
+    [records],
+  );
+  const maxBytes = Math.max(0, ...totals.map((entry) => entry.bytes));
+  const displayedBytes = totals.reduce((sum, entry) => sum + entry.bytes, 0);
+  let cumulativeBytes = 0;
+  const slices = totals.map((entry, index) => {
+    const start = displayedBytes > 0 ? cumulativeBytes / displayedBytes * 100 : 0;
+    cumulativeBytes += entry.bytes;
+    const end = displayedBytes > 0 ? cumulativeBytes / displayedBytes * 100 : 0;
+    return `${CHART_COLORS[index]} ${start}% ${end}%`;
+  });
+  const formatter = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }), [i18n.language]);
+  const formatBytes = (bytes: number) => {
+    if (bytes < 1024) return `${formatter.format(bytes)} B`;
+    const units = ["KiB", "MiB", "GiB", "TiB"];
+    let value = bytes;
+    let unit = -1;
+    do {
+      value /= 1024;
+      unit += 1;
+    } while (value >= 1024 && unit < units.length - 1);
+    return `${formatter.format(value)} ${units[unit]}`;
+  };
+
+  return (
+    <section className="panel charts-panel">
+      <div className="charts-head">
+        <div>
+          <h2>{t("charts.title")}</h2>
+          <p className="muted">{t("charts.subtitle")}</p>
+        </div>
+        <div className="charts-controls">
+          <label>
+            {t("charts.graphType")}
+            <select value={chartStyle} onChange={(event) => setChartStyle(event.target.value as ChartStyle)}>
+              <option value="bar">{t("charts.bar")}</option>
+              <option value="pie">{t("charts.pie")}</option>
+              <option value="doughnut">{t("charts.doughnut")}</option>
+            </select>
+          </label>
+          <label>
+            {t("charts.groupBy")}
+            <select value={dimension} onChange={(event) => setDimension(event.target.value as ChartDimension)}>
+              {dimensions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+          <label>
+            {t("charts.measure")}
+            <select value={metric} onChange={(event) => setMetric(event.target.value as ChartMetric)}>
+              <option value="total">{t("charts.total")}</option>
+              <option value="tx">{t("charts.tx")}</option>
+              <option value="rx">{t("charts.rx")}</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div className="charts-summary">
+        <div><span className="muted">{t("charts.matchedRecords")}</span><b>{records.length.toLocaleString(i18n.language)}</b></div>
+        <div><span className="muted">{t("charts.totalBytes")}</span><b>{formatBytes(totalBytes)}</b></div>
+      </div>
+      {totals.length === 0 ? (
+        <div className="empty muted">{t("charts.noData")}</div>
+      ) : (
+        <div className={chartStyle === "bar" ? "" : "chart-circular-layout"}>
+          {chartStyle !== "bar" && (
+            <figure className="chart-figure">
+              {displayedBytes > 0 ? (
+                <div
+                  className={`chart-circle chart-${chartStyle}`}
+                  style={{ background: `conic-gradient(${slices.join(", ")})` }}
+                  role="img"
+                  aria-label={t(`charts.${chartStyle}`)}
+                />
+              ) : (
+                <div className="empty muted">{t("charts.noBytes")}</div>
+              )}
+              <figcaption className="muted small">{t("charts.shareHint")}</figcaption>
+            </figure>
+          )}
+        <ol className={`chart-bars${chartStyle !== "bar" ? " chart-legend" : ""}`}>
+          {totals.map((entry, index) => (
+            <li key={entry.label.toLowerCase()}>
+              <div className="chart-row">
+                <span className="chart-rank">{index + 1}.</span>
+                <span className="chart-swatch" style={{ background: CHART_COLORS[index] }} aria-hidden="true" />
+                <span className="chart-label" title={entry.label}>{entry.label}</span>
+                <span className="chart-value">{formatBytes(entry.bytes)}</span>
+              </div>
+              {chartStyle === "bar" ? (
+                <div className="chart-track" aria-label={`${entry.label}: ${formatBytes(entry.bytes)}`}>
+                  <span className="chart-fill" style={{ background: CHART_COLORS[index], width: `${maxBytes > 0 ? (entry.bytes / maxBytes) * 100 : 0}%` }} />
+                </div>
+              ) : (
+                <div className="chart-count muted">
+                  {formatter.format(displayedBytes > 0 ? entry.bytes / displayedBytes * 100 : 0)}%
+                </div>
+              )}
+              <div className="chart-count muted">{t("charts.recordCount", { count: entry.count })}</div>
+            </li>
+          ))}
+        </ol>
+        </div>
+      )}
+    </section>
   );
 }
 

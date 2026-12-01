@@ -17,7 +17,7 @@ import { AdminApiUsers } from "./components/AdminApiUsers";
 import { Account } from "./components/Account";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 
-type Tab = "live" | "view" | "overview" | "settings" | "ldap" | "admins" | "api" | "audit" | "update" | "account";
+type Tab = "live" | "charts" | "view" | "overview" | "settings" | "ldap" | "admins" | "api" | "audit" | "update" | "account";
 
 interface TabDef {
   key: Tab;
@@ -33,6 +33,7 @@ interface TabDef {
 const LOG_PERMS = ["logs", "logs_obf"];
 const TABS: TabDef[] = [
   { key: "live", labelKey: "nav.live", perms: LOG_PERMS },
+  { key: "charts", labelKey: "nav.charts", perms: LOG_PERMS },
   { key: "view", labelKey: "nav.view", perms: LOG_PERMS },
   { key: "overview", labelKey: "nav.overview", perms: ["overview"] },
   { key: "settings", labelKey: "nav.settings", perms: ["settings"] },
@@ -121,11 +122,12 @@ export function App() {
         </div>
       </header>
       <main className="content">
-        {active === "live" && (
+        {(active === "live" || active === "charts") && (
           <LiveView
             retentionMinutes={me.retention_minutes}
             userDomain={me.user_domain_suffix ?? ""}
             obfuscated={obfuscated}
+            charts={active === "charts"}
           />
         )}
         {active === "view" && <ViewSettings obfuscated={obfuscated} />}
