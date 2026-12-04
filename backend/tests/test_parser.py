@@ -1,6 +1,7 @@
 """Parser, filter and verdict tests."""
 from __future__ import annotations
 
+from backend.config import settings
 from backend.ingest import parser
 from backend.ingest.models import FilterField, FilterGroup, FilterOp, FilterSpec, Verdict
 
@@ -501,3 +502,17 @@ def test_ip_range_too_broad_is_dropped():
 
     assert compile_specs([FilterSpec(field=FilterField.SRC_IP, value="10.0.0.0-10.0.2.0")]) == []
     assert len(compile_specs([FilterSpec(field=FilterField.SRC_IP, value="10.0.0.0-10.0.1.255")])) == 1
+
+
+def test_cidr_limit_is_a_setting(monkeypatch):
+    # default stays /23, a wider network only goes through once the admin backend allows it
+    assert _c(_src("10.20.0.0/16")) == []
+    monkeypatch.setattr(settings, "filter_min_ipv4_prefix", 16)
+    specs = _c(_src("10.20.0.0/16"))
+    assert len(specs) == 1 and parser.wants(_web("10.20.200.1", "198.51.100.1", "a@example.com"), specs)
+    assert _c(_src("10.0.0.0/15")) == []
+    # ranges follow the same limit: /16 is 65536 addresses
+    assert len(_c(_src("10.20.0.0-10.20.255.255"))) == 1
+    assert _c(_src("10.20.0.0-10.21.0.0")) == []
+    monkeypatch.setattr(settings, "filter_min_ipv6_prefix", 48)
+    assert len(_c(_src("2001:db8::/48"))) == 1

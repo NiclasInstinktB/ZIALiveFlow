@@ -20,7 +20,7 @@ from backend.ingest.hub import get_hub
 from backend.ingest.redact import REDACTED_FIELDS
 from backend.logapi import streams, tokens, users
 from backend.logapi.filters import StreamRequest, build_feeds, build_groups, build_source_scope
-from backend.logapi.scope import IPScope, parse_span, too_broad
+from backend.logapi.scope import IPScope, limit_text, parse_span, too_broad
 
 ADMIN = "/api/admin/api-users"
 STREAM = "/api/v1/logs/stream"
@@ -662,3 +662,10 @@ def test_unknown_user_and_duplicate_name():
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
 def test_generated_api_docs_are_not_public(path):
     assert _client().get(path).status_code == 404
+
+
+def test_api_limit_follows_the_setting(monkeypatch):
+    monkeypatch.setattr(settings, "filter_min_ipv4_prefix", 16)
+    assert not too_broad(parse_span("10.20.0.0/16")) and too_broad(parse_span("10.0.0.0/15"))
+    # the error text has to name the limit that actually applies, not a hardcoded /23
+    assert limit_text() == "at most /16 or /64"

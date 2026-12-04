@@ -126,6 +126,34 @@ def structlog_processor(_logger: Any, _name: str, event_dict: dict) -> dict:
 # ── Hook into the standard logging library ──────────────────────────
 
 
+def attach_uvicorn() -> None:
+    """Hang the buffer on the uvicorn logger as well.
+
+    uvicorn configures its own logging, and the ``uvicorn`` logger does not pass
+    anything up to the root logger (``propagate: False``). So a handler on the root
+    alone never sees the very tracebacks that matter in production ("Exception in
+    ASGI application" arrives via ``uvicorn.error``). Calling this more than once is fine.
+
+    serve.py runs uvicorn with ``log_config=None`` though, and then ``uvicorn`` does
+    propagate and the root handler already catches it. The filter below checks that per
+    record, otherwise every error would show up twice.
+    """
+    target = logging.getLogger("uvicorn")
+    if any(isinstance(h, BufferHandler) for h in target.handlers):
+        return
+
+    def _not_seen_by_root(_record: logging.LogRecord) -> bool:
+        # decided per record, uvicorn may flip propagate after we got attached
+        if not target.propagate:
+            return True
+        return not any(isinstance(h, BufferHandler) for h in logging.getLogger().handlers)
+
+    handler = BufferHandler(level=logging.WARNING)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    handler.addFilter(_not_seen_by_root)
+    target.addHandler(handler)
+
+
 class BufferHandler(logging.Handler):
     """Catches what does not go through structlog: uvicorn errors and tracebacks."""
 

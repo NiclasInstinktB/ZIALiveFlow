@@ -49,6 +49,7 @@ from backend.auth.models import (
     PERM_ACCOUNTS,
     PERM_API_USERS,
     PERM_LOGS_OBF,
+    PERM_TOPTALK,
     SOURCE_AD,
     SOURCE_LOCAL,
     VIEWER_PERMISSIONS,
@@ -68,12 +69,15 @@ SCHEMA_VERSION = 5
 # The permission set of a full admin BEFORE schema v4 (before the ``logs_obf``
 # permission). Only :meth:`AdminStore._migrate_to_v4` still needs it, to recognize legacy
 # full admins. Do not use it as a live permission set.
-_PERMISSIONS_BEFORE_V4: frozenset[str] = ALL_PERMISSIONS - {PERM_LOGS_OBF, PERM_API_USERS}
+_PERMISSIONS_BEFORE_V4: frozenset[str] = ALL_PERMISSIONS - {PERM_LOGS_OBF, PERM_API_USERS, PERM_TOPTALK}
 
 # The permission set of a full admin BEFORE schema v5. Only for
 # :meth:`AdminStore._migrate_to_v5`; do not use it as a live permission set.
 # ``api_users`` came after v5, so a full admin from back then cannot hold it.
-_PERMISSIONS_BEFORE_V5: frozenset[str] = ALL_PERMISSIONS - {PERM_API_USERS}
+_PERMISSIONS_BEFORE_V5: frozenset[str] = ALL_PERMISSIONS - {
+    PERM_API_USERS,
+    PERM_TOPTALK,  # same deal, came later too
+}
 
 
 def _now_iso() -> str:

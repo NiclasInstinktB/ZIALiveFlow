@@ -155,6 +155,26 @@ SPECS: dict[str, Spec] = {
                               hint="How long matches stay in memory."),
     "buffer_max_records": Spec("int", "live", lo=1_000, hi=5_000_000,
                                hint="Hard ceiling on buffered records."),
+    # read whenever a filter gets set, so it applies from the next filter on.
+    "filter_min_ipv4_prefix": Spec("int", "live", lo=0, hi=32,
+                                   hint="Widest network an IP filter may cover in the live flow and the API "
+                                        "(23 = /23, 512 addresses). Lower allows wider networks but costs CPU "
+                                        "and buffer. Use Top Talker for wide networks."),
+    "filter_min_ipv6_prefix": Spec("int", "live", lo=0, hi=128,
+                                   hint="The same for IPv6 (64 = /64)."),
+    # Top talker. all of these get read fresh per line or per tick, so they apply at once.
+    "toptalk_display_rows": Spec("int", "live", lo=10, hi=1000,
+                                 hint="Rows shown in the Top Talker table, the rest is summed up below."),
+    "toptalk_fw_skip": Spec("text", "live", max_length=300,
+                            hint="FW entries with this service or app are not counted (web proxy traffic, "
+                                 "already in the web feed). Comma separated, empty counts everything."),
+    "toptalk_slots": Spec("int", "live", lo=1_000, hi=200_000,
+                          hint="Slots per list and 5 minutes. When full, the smallest traffic moves into "
+                               "the rest, nothing is discarded."),
+    "toptalk_max_sessions": Spec("int", "live", lo=1, hi=20,
+                                 hint="How many Top Talker sessions may collect at the same time."),
+    "toptalk_idle_minutes": Spec("int", "live", lo=1, hi=240,
+                                 hint="Collecting stops after this many minutes without activity in the browser."),
     # Sessions.
     "session_ttl_minutes": Spec("int", "live", lo=5, hi=10_080,
                                 hint="Maximum lifetime of a sign-in."),

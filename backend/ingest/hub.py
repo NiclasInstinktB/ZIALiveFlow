@@ -213,6 +213,9 @@ class Hub:
         }
         self._other_lines = 0
         self._recent: deque = deque(maxlen=_RECENT_MAX)
+        # top talker sessions (backend/toptalk). they get the raw line and sum it up
+        # themselves, no record is ever built for them
+        self._talkers: set = set()
 
     # ── Views (WebSocket sessions) ────────────────────────────────
     def register(self, view: View | None = None) -> View:
@@ -223,6 +226,12 @@ class Hub:
 
     def unregister(self, view: View) -> None:
         self._views.discard(view)
+
+    def register_talker(self, talker) -> None:
+        self._talkers.add(talker)
+
+    def unregister_talker(self, talker) -> None:
+        self._talkers.discard(talker)
 
     # ── Intake (from the TCP listeners) ───────────────────────────
     def handle_fields(self, fields: list[str]) -> None:
@@ -248,6 +257,20 @@ class Hub:
             if sample is not None:
                 self._recent.append(sample)
 
+        # top talker goes before the views, it doesnt need a live flow match.
+        # web and fw only, dns has no bytes anyway
+        if self._talkers and (typ == "web" or typ == "fw"):
+            for talker in tuple(self._talkers):
+                try:
+                    talker.offer(fields, typ, now)
+                except Exception:  # noqa: BLE001
+                    # a bug in there must not take down ingest for everyone else, and at
+                    # 16k lines/s it must not flood the log either. so log it once, kick
+                    # the session out, the UI then shows "stopped (error)"
+                    log.exception("toptalk.offer_failed")
+                    talker.failed = True
+                    self._talkers.discard(talker)
+
         views = self._views
         if not views:
             return
@@ -268,6 +291,7 @@ class Hub:
             "total_lines": self._total_lines,
             "other_lines": self._other_lines,
             "active_views": len(self._views),
+            "toptalkers": len(self._talkers),
             # Total number of matches currently held across all active views.
             "buffered": sum(v.buffered for v in self._views),
         }

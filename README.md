@@ -20,12 +20,15 @@ ring buffer and expire after a configurable retention window.
   single sign-on (OpenID Connect). Granular permissions, including a view that masks all
   personal data for people who may analyse network problems but must not see who was
   involved.
+- **Top Talker.** Who uses how much bandwidth right now, by source IP, user, location,
+  destination or app, as a table or as charts. See [Top Talker](#top-talker).
 - **Log API.** Other systems can read the live logs over a stream, with separate rights
   for every API user. See [docs/API.md](docs/API.md).
 - **Configurable at runtime.** Almost everything is editable in the admin backend rather
   than in files: branding, language, ports, retention, session behaviour, feed time zone,
   allowlists, audit retention.
-- **Nine interface languages**, switchable per user. See [Languages](#languages).
+- **Nine interface languages** and a dark or light theme, both picked per user. See
+  [Languages](#languages).
 - Stack: FastAPI (async TCP ingest and WebSocket) and React with TypeScript and Vite.
 
 ![Live flow](docs/img/live.png)
@@ -45,6 +48,7 @@ ring buffer and expire after a configurable retention window.
 - [Try it without a real NSS server](#try-it-without-a-real-nss-server)
 - [Configuring the NSS feeds](#configuring-the-nss-feeds)
 - [Using it](#using-it)
+- [Top Talker](#top-talker)
 - [Screenshots](#screenshots)
 - [Languages](#languages)
 - [Permissions and the admin backend](#permissions-and-the-admin-backend)
@@ -235,6 +239,11 @@ appearing. The firewall and DNS feeds send epoch milliseconds and are unaffected
    **View → Filter fields → Add filter field**. A field a feed does not have never matches.
    In anonymised sessions the personal fields are locked.
 
+   An IP filter may cover at most a /23 (IPv4) or a /64 (IPv6) by default. Wider networks
+   cost CPU and fill the buffer fast. Admins can change the limit in the settings
+   (`filter_min_ipv4_prefix`, `filter_min_ipv6_prefix`). For "who is busy in this whole
+   network", [Top Talker](#top-talker) is the better tool.
+
    Filters sit in **groups**. Within a group the group operator applies, between groups the
    operator shown between them, and you toggle both by clicking them. By default, several
    filters on the **same field** join with OR inside one group, and different fields join
@@ -242,7 +251,9 @@ appearing. The firewall and DNS feeds send epoch milliseconds and are unaffected
    well as `source A OR (source B AND target C)`, without typing parentheses. Drag a filter
    into another group to move it.
 3. Matching flows stream in live, coloured by verdict. The **Time** column shows the
-   timestamp from the log record itself, not when the server received it.
+   timestamp from the log record itself, not when the server received it. Clicking a row
+   opens all its fields in a window you can move and resize. Arrow up and down step
+   through the rows, Esc closes it, and a click on a value copies it.
 4. **Query search** runs over the flows already on screen: `field=value` with wildcards,
    free text, negation with `-`, and AND by juxtaposition, with autocompletion. The field
    list grows automatically as new fields appear.
@@ -270,10 +281,57 @@ field, for example `Site-HQ->other`. A prefilter for `Site-HQ` therefore matches
 
 ---
 
+## Top Talker
+
+Answers "who is eating the bandwidth" while it happens, for example during a large
+Windows Update rollout. You give it a source (IP networks and ranges, `0.0.0.0/0` for
+everything, or a location with wildcards) and it adds up download, upload and log count
+from the web and firewall feeds. DNS logs carry no byte counts and are not used.
+
+![Top Talker](docs/img/toptalk.png)
+
+- **Admin View.** A table grouped by source IP, user, location, destination or app. Any
+  row expands into its top destinations, apps or source IPs, and you can drill further
+  from there. Hosts can be merged by registered domain (`*.domain.tld`). CSV export.
+- **Management View.** The same numbers as bars, pie or donut. Click a slice to open it
+  as its own card next to the main chart, up to three levels deep, with matching numbers
+  on slice and card. Every card picks what it is split by and how many entries it shows,
+  the rest goes into Other. A minimum value folds small entries into Other as well.
+- **Export.** PNG, or a print view to save as PDF, with period, source and settings on
+  the page.
+- **Throughput.** Average and peak, plus a graph in 10 second steps by log time. The
+  status line shows the newest log per feed and how far it is behind the server clock,
+  so you know how late NSS is delivering.
+
+![Management View](docs/img/toptalk-management.png)
+
+How it counts:
+
+- Nothing is stored per log line, only totals in 5 minute buckets over the retention
+  window. Each list has a fixed number of slots (`toptalk_slots`). When it is full, the
+  smallest entries move into a remainder, so the totals stay exact and nothing is
+  dropped. Memory depends on the slot count, not on the traffic volume.
+- The firewall feed also logs every connection to the web proxy, and that traffic is
+  already in the web feed. Firewall entries for the services in `toptalk_fw_skip`
+  (default `http, https`) are therefore not counted, and the UI shows how much was left
+  out.
+- Long firewall sessions are spread over their duration and only the part since the
+  start of the Top Talker session counts. Aggregated firewall logs count as 15 minutes.
+  That is why the usage is marked as estimated.
+- Users only show up with the `logs` permission. Without it there is no user column,
+  grouping or filter at all.
+- At most `toptalk_max_sessions` sessions collect at the same time. A session stops after
+  `toptalk_idle_minutes` without activity in the browser, and when its tab is closed or
+  left for more than a minute. A reload within that minute keeps it running.
+
+![Export](docs/img/toptalk-export.png)
+
+---
+
 ## Screenshots
 
-The live flow is at the top of this page. Expanding a row shows everything the feed
-carried for it, including the DNS specific fields on a DNS record:
+The live flow is at the top of this page. Clicking a row opens everything the feed
+carried for it in a window, including the DNS specific fields on a DNS record:
 
 ![Flow detail](docs/img/live-detail.png)
 
@@ -283,10 +341,10 @@ format changes:
 
 ![Overview](docs/img/overview.png)
 
-Settings are split by whether they apply immediately or need a restart. Dark mode follows
-the operating system:
+Settings are split by whether they apply immediately or need a restart. The light theme
+can be picked per user under **My account**, dark is the default:
 
-![Settings](docs/img/settings-dark.png)
+![Settings](docs/img/settings-light.png)
 
 ---
 
@@ -348,6 +406,7 @@ no access. An administrator is simply someone who holds all of them.
 | `audit` | The audit log |
 | `update` | Triggering a self update |
 | `api_users` | Managing API users. You cannot give them more insight into the logs than you have yourself |
+| `toptalk` | Top Talker. Users are only shown together with `logs` |
 
 **You can only grant a permission you hold yourself.** Because that rule can lock everyone
 out (delete the last group holding `accounts` and nobody can repair it), `SUPERADMIN_USERS`
@@ -366,6 +425,8 @@ account holding `logs_obf` but not `logs` gets:
 - **The user filter disabled**, on the server as well as in the UI. Otherwise you could
   filter for a guessed address and infer the person from whether matches appear. Search by
   source IP instead. Destination IP and location stay available.
+- **No users in Top Talker.** No user column, grouping or split, and a running session
+  drops them as soon as `logs` is revoked.
 
 `logs` beats `logs_obf`, so anyone holding both sees plain text. Revoking a permission
 reaches a **running** stream within a few seconds, switching it to masked without a reload.
@@ -454,7 +515,8 @@ See [.env.example](.env.example) for every value with an explanation.
 ## Security and data protection
 
 - Log records containing personal data live **in memory only**, for at most
-  `RETENTION_MINUTES`, and are never written to disk.
+  `RETENTION_MINUTES`, and are never written to disk. Top Talker keeps only totals, also
+  in memory, and drops them when the session ends.
 - The **anonymised view** redacts on the server, as described above. It is not UI cosmetics.
 - The **audit log** records sign-ins and searches as metadata (who, from where, which
   filter), never the log payloads. It is stored as one JSONL file per day under

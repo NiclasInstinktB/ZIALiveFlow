@@ -16,8 +16,9 @@ import { AdminUpdate } from "./components/AdminUpdate";
 import { AdminApiUsers } from "./components/AdminApiUsers";
 import { Account } from "./components/Account";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { TopTalker } from "./components/TopTalker";
 
-type Tab = "live" | "view" | "overview" | "settings" | "ldap" | "admins" | "api" | "audit" | "update" | "account";
+type Tab = "live" | "view" | "toptalk" | "overview" | "settings" | "ldap" | "admins" | "api" | "audit" | "update" | "account";
 
 interface TabDef {
   key: Tab;
@@ -34,6 +35,8 @@ const LOG_PERMS = ["logs", "logs_obf"];
 const TABS: TabDef[] = [
   { key: "live", labelKey: "nav.live", perms: LOG_PERMS },
   { key: "view", labelKey: "nav.view", perms: LOG_PERMS },
+  // own permission, because it goes all the way to /0. users only with "logs", the backend checks that
+  { key: "toptalk", labelKey: "nav.toptalk", perms: ["toptalk"] },
   { key: "overview", labelKey: "nav.overview", perms: ["overview"] },
   { key: "settings", labelKey: "nav.settings", perms: ["settings"] },
   { key: "ldap", labelKey: "nav.ldap", perms: ["ldap"] },
@@ -126,9 +129,12 @@ export function App() {
             retentionMinutes={me.retention_minutes}
             userDomain={me.user_domain_suffix ?? ""}
             obfuscated={obfuscated}
+            minPrefix4={me.filter_min_ipv4_prefix ?? 23}
+            minPrefix6={me.filter_min_ipv6_prefix ?? 64}
           />
         )}
         {active === "view" && <ViewSettings obfuscated={obfuscated} />}
+        {active === "toptalk" && can(["toptalk"]) && <TopTalker />}
         {active === "overview" && <AdminOverview />}
         {active === "settings" && can(["settings"]) && (
           <>

@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-// Wird bei unerwartetem 401 aufgerufen (Session abgelaufen) → Auto-Logout im AuthProvider.
+// called on an unexpected 401 (session expired), AuthProvider logs out then
 let unauthorizedHandler: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   unauthorizedHandler = fn;
@@ -88,7 +88,7 @@ export const api = {
   samples: (limit = 2000) => request<{ records: FlowRecord[] }>(`/api/stream/samples?limit=${limit}`),
 
   // Account management (permission "accounts"): accounts (which carry no permissions of
-  // + Mitglieder) + AD-Verzeichnis-Suche fuer den Mitglieder-Picker.
+  // their own), groups (rights + members) and the AD search for the member picker.
   admins: {
     list: () => request<AdminUser[]>("/api/admins"),
     create: (username: string, password: string, display_name = "") =>
@@ -111,7 +111,7 @@ export const api = {
           method: "POST",
           body: JSON.stringify({ name, permissions, all_permissions }),
         }),
-      // Nur mitgeschickte Felder werden geaendert: { permissions } = Rechte, { name } = umbenennen.
+      // only the fields you send get changed: { permissions } = rights, { name } = rename
       update: (name: string, changes: { permissions?: string[]; name?: string; all_permissions?: boolean }) =>
         request<Group>(`/api/admins/groups/${encodeURIComponent(name)}`, {
           method: "PUT",
@@ -146,8 +146,8 @@ export const api = {
         }),
     },
 
-    // AD/GC-Suche fuer den Mitglieder-Picker (braucht LDAP-Service-Account).
-    // q darf Platzhalter enthalten ("*Connect*"); ohne "*" wird als Teilstring gesucht.
+    // AD/GC search for the member picker (needs the LDAP service account).
+    // q may have wildcards ("*Connect*"), without "*" its a substring search.
     directory: (q: string, kind: "user" | "group", limit = 200) =>
       request<DirectoryResult>(
         `/api/admins/directory?q=${encodeURIComponent(q)}&kind=${kind}&limit=${limit}`,
@@ -176,7 +176,7 @@ export const api = {
       request<{ status: string }>(`/api/admin/api-users/${encodeURIComponent(username)}`, { method: "DELETE" }),
   },
 
-  // Admin-Backend: Status/Diagnose + Einstellungen + Update (nur Admins)
+  // admin backend: status/diagnostics, settings, update
   admin: {
     status: () => request<AdminStatus>("/api/admin/status"),
     getSettings: () => request<AppSettings>("/api/admin/settings"),
@@ -184,12 +184,12 @@ export const api = {
     // against settings_store.SPECS, so the shape is deliberately open here.
     saveSettings: (changes: Record<string, string | number | boolean>) =>
       request<AppSettings>("/api/admin/settings", { method: "PUT", body: JSON.stringify(changes) }),
-    // AD/LDAP-Konfiguration (im Admin-Backend pflegbar). Bind-Passwort ist write-only.
+    // AD/LDAP config, editable in the admin backend. The bind password is write-only.
     getLdap: () => request<LdapConfig>("/api/admin/ldap"),
     saveLdap: (changes: Record<string, unknown>) =>
       request<LdapConfig>("/api/admin/ldap", { method: "PUT", body: JSON.stringify(changes) }),
     testLdap: () => request<{ ok: boolean; detail: string }>("/api/admin/ldap/test", { method: "POST" }),
-    // SSO / OpenID Connect (im Admin-Backend pflegbar). Client-Secret ist write-only.
+    // SSO / OpenID Connect, same deal. Client secret is write-only.
     getOidc: () => request<OidcConfig>("/api/admin/oidc"),
     saveOidc: (changes: Record<string, unknown>) =>
       request<OidcConfig>("/api/admin/oidc", { method: "PUT", body: JSON.stringify(changes) }),
@@ -206,7 +206,7 @@ export const api = {
       const qs = q.toString();
       return request<AuditResponse>(`/api/admin/audit${qs ? `?${qs}` : ""}`);
     },
-    // Warnungen und Fehler des laufenden Prozesses (RAM-Ringpuffer). Der Grund
+    // Warnings and errors of the running process (RAM ring buffer). Before this,
     // the reason for a failure was only ever visible in the service journal.
     logs: (params: { limit?: number; level?: string } = {}) => {
       const q = new URLSearchParams();

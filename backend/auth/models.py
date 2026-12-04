@@ -20,15 +20,21 @@ PERM_LDAP = "ldap"          # configure AD/LDAP
 PERM_AUDIT = "audit"        # view the audit log
 PERM_UPDATE = "update"      # trigger a self-update
 PERM_API_USERS = "api_users"  # manage API users and their rights
+# Top talker: who talks how much. its own permission and not just "logs", because it
+# lets you look at everything up to /0, so you get a ranking across all users. users
+# themselves still only show up with "logs" (clear text), otherwise its just IPs,
+# locations and destinations.
+PERM_TOPTALK = "toptalk"
 
 PERMISSIONS: tuple[str, ...] = (
-    PERM_LOGS, PERM_LOGS_OBF, PERM_OVERVIEW, PERM_SETTINGS, PERM_ACCOUNTS,
+    PERM_LOGS, PERM_LOGS_OBF, PERM_TOPTALK, PERM_OVERVIEW, PERM_SETTINGS, PERM_ACCOUNTS,
     PERM_LDAP, PERM_AUDIT, PERM_UPDATE, PERM_API_USERS,
 )
 
 PERMISSION_LABELS: dict[str, str] = {
     PERM_LOGS: "Logs (live flow)",
     PERM_LOGS_OBF: "Logs anonymized (no personal data)",
+    PERM_TOPTALK: "Top Talker",
     PERM_OVERVIEW: "Overview",
     PERM_SETTINGS: "Settings",
     PERM_ACCOUNTS: "Accounts",

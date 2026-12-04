@@ -37,6 +37,8 @@ API_LOGIN_FAIL = "api_login_failure"
 API_STREAM_START = "api_stream_start"
 API_STREAM_END = "api_stream_end"
 API_USER_CHANGE = "api_user_change"
+# Top talker. with /0 this is an overview across everyone, so we want to know who looked at what and when
+TOPTALK_START = "toptalk_start"
 
 
 def client_ip(headers: Mapping[str, str], fallback: str = "") -> str:

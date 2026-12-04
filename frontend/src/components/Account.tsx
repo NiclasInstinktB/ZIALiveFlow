@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api";
+import { getTheme, setTheme, type Theme } from "../theme";
 import type { Me } from "../types";
 
 export function Account({ me }: { me: Me }) {
@@ -10,6 +11,12 @@ export function Account({ me }: { me: Me }) {
   const [nw2, setNw2] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [theme, setThemeState] = useState<Theme>(getTheme());
+
+  function pickTheme(next: Theme) {
+    setTheme(next);
+    setThemeState(next);
+  }
 
   async function changePw(e: React.FormEvent) {
     e.preventDefault();
@@ -62,6 +69,29 @@ export function Account({ me }: { me: Me }) {
               {me.source === "ad" ? t("account.sourceAd") : t("account.sourceLocal")}
             </span>
           </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>{t("account.appearance")}</h2>
+        <p className="muted small">{t("account.appearanceNote")}</p>
+        <div className="theme-pick" role="radiogroup" aria-label={t("account.appearance")}>
+          {(["dark", "light"] as Theme[]).map((opt) => (
+            <button
+              key={opt}
+              role="radio"
+              aria-checked={theme === opt}
+              className={`theme-opt ${theme === opt ? "active" : ""}`}
+              onClick={() => pickTheme(opt)}
+            >
+              <span className={`theme-preview ${opt}`}>
+                <span />
+                <span />
+                <span />
+              </span>
+              {opt === "dark" ? t("account.themeDark") : t("account.themeLight")}
+            </button>
+          ))}
         </div>
       </section>
 

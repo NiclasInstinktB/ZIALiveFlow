@@ -229,6 +229,32 @@ class Settings(BaseSettings):
     retention_minutes: int = Field(default=30, ge=1, le=60)
     # Hard cap on retained records (memory safety net).
     buffer_max_records: int = Field(default=200_000, ge=1_000, le=5_000_000)
+    # Largest network an IP filter may cover in the live flow (and in the log API),
+    # given as the smallest allowed prefix. /23 = 512 addresses. lower it and wider
+    # networks are allowed, but every hit then gets fully parsed and buffered, which
+    # costs CPU for everyone and fills the buffer. thats what top talker is for.
+    filter_min_ipv4_prefix: int = Field(default=23, ge=0, le=32)
+    filter_min_ipv6_prefix: int = Field(default=64, ge=0, le=128)
+
+    # ── Top talker (backend/toptalk) ───────────────────────────────
+    # No logs get stored here, only sums in lists (per source IP, user, location,
+    # destination, app, plus the full combination for drilling down), per 5 minutes.
+    # Slots per list: once one is full the smallest entries move into the rest.
+    # nothing gets thrown away though, the totals stay exact.
+    toptalk_slots: int = Field(default=20_000, ge=1_000, le=200_000)
+    # how many rows the table shows (the top N), the rest is summed up below it.
+    toptalk_display_rows: int = Field(default=100, ge=10, le=1000)
+    # FW entries with this network service or network app do not count in top talker.
+    # Those are the connections to the web proxy, their content is already in the web
+    # feed, otherwise every download counts twice. Comma list, case doesnt matter.
+    # Empty = count everything.
+    toptalk_fw_skip: str = "http, https"
+    # How many sessions may collect at the same time. each one costs CPU for every
+    # single feed line, in the same loop that serves the live flow.
+    toptalk_max_sessions: int = Field(default=3, ge=1, le=20)
+    # no sign of life from the browser (tab in the background, nobody clicking) and
+    # it stops after this many minutes.
+    toptalk_idle_minutes: int = Field(default=15, ge=1, le=240)
 
     # ── Self-update (admin backend) ────────────────────────────────
     # Branch the updater pulls from (git fetch + reset --hard origin/<branch>).

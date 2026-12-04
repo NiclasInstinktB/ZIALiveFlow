@@ -14,6 +14,7 @@ const EVENT_KEYS: Record<string, string> = {
   api_login_success: "audit.event.apiLoginSuccess",
   api_login_failure: "audit.event.apiLoginFailure",
   api_stream_start: "audit.event.apiStreamStart",
+  toptalk_start: "audit.event.toptalkStart",
   api_stream_end: "audit.event.apiStreamEnd",
   api_user_change: "audit.event.apiUserChange",
 };
@@ -25,6 +26,7 @@ const EVENT_SEV: Record<string, string> = {
   api_login_success: "good",
   api_login_failure: "bad",
   api_stream_start: "warn",
+  toptalk_start: "warn",
   api_stream_end: "info",
   api_user_change: "warn",
 };
@@ -86,6 +88,7 @@ export function AdminAudit() {
           <option value="api_stream_start">{t("audit.event.apiStreamStart")}</option>
           <option value="api_stream_end">{t("audit.event.apiStreamEnd")}</option>
           <option value="api_user_change">{t("audit.event.apiUserChange")}</option>
+          <option value="toptalk_start">{t("audit.event.toptalkStart")}</option>
         </select>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
           <option value={1}>{t("audit.lastDay")}</option>

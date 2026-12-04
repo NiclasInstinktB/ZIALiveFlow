@@ -15,7 +15,7 @@ import ipaddress
 from bisect import bisect_right
 from functools import lru_cache
 
-from backend.ingest.parser import _MIN_IPV4_PREFIX, _MIN_IPV6_PREFIX, parse_ip_range
+from backend.ingest.parser import max_span, min_prefix, parse_ip_range
 
 # (IP version, first address, last address)
 Span = tuple[int, int, int]
@@ -37,10 +37,14 @@ def parse_span(value: str) -> Span | None:
 
 
 def too_broad(span: Span) -> bool:
-    """Bigger than the largest filter network, /23 or /64?"""
+    """Bigger than the largest filter network (a setting, /23 or /64 by default)?"""
     version, lo, hi = span
-    bits = 32 - _MIN_IPV4_PREFIX if version == 4 else 128 - _MIN_IPV6_PREFIX
-    return hi - lo + 1 > 1 << bits
+    return hi - lo + 1 > max_span(version)
+
+
+def limit_text() -> str:
+    """The limit that applies right now, for error messages."""
+    return f"at most /{min_prefix(4)} or /{min_prefix(6)}"
 
 
 @lru_cache(maxsize=65536)

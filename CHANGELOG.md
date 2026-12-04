@@ -3,6 +3,29 @@
 Newest version first. Versions are tagged `vX.Y.Z`, the middle number goes up for
 features, the last one for fixes in between.
 
+## v0.52.0
+
+Top Talker, a log detail window and a light theme. The idea for Top Talker came from CyberPaschk (#2, #3).
+
+Top Talker (new tab, permission `toptalk`):
+- Adds up download, upload and logs from the web and firewall feeds for a source: IP networks and ranges (`0.0.0.0/0` for everything) or a location. Stores totals only, no log lines.
+- Admin View: table by source IP, user, location, destination or app, every row expands into the next level. Hosts can be merged by domain. CSV export.
+- Management View: bars, pie or donut. Slices open as numbered cards next to the main chart, up to three levels, each card with its own split and top N. PNG and PDF export.
+- Throughput graph by log time, average and peak. The status line shows the newest log per feed and how far it lags behind.
+- Never drops traffic: lists have a fixed number of slots, the smallest entries move into a remainder and the totals stay exact.
+- Firewall entries for web proxy connections (`http, https` by default) are not counted, that traffic is already in the web feed. Long firewall sessions are spread over their duration.
+- Users only with the `logs` permission. Anonymised accounts get no user column, grouping or split at all.
+- New settings `toptalk_slots`, `toptalk_display_rows`, `toptalk_fw_skip`, `toptalk_max_sessions`, `toptalk_idle_minutes`. Starting a session goes into the audit log.
+
+Live flow:
+- Clicking a row opens its details in a window you can move and resize. Arrow keys step through the rows, a click on a value copies it.
+- The size limit for IP filters is a setting now (`filter_min_ipv4_prefix`, `filter_min_ipv6_prefix`, default /23 and /64). It applies to the live flow and the log API, and the error message names the current limit.
+
+Other:
+- Light theme, picked per user under My account. Dark stays the default.
+- Settings → Logs stayed empty because module loggers were created before logging was set up, and uvicorn errors never reached the buffer. Both fixed, without showing uvicorn errors twice.
+- New strings in all nine languages, plus the ten filter field strings from v0.50.0 that were still missing outside English and German.
+
 ## v0.51.0
 
 Other systems can read the live logs over an API.

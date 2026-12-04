@@ -16,7 +16,7 @@ from backend.ingest.models import FilterField, FilterGroup, FilterOp, FilterSpec
 from backend.ingest.parser import _IP_FIELDS, compile_specs
 from backend.ingest.redact import REDACTED_FIELDS
 from backend.logapi.errors import api_error
-from backend.logapi.scope import IPScope, build_scope, parse_span, too_broad
+from backend.logapi.scope import IPScope, build_scope, limit_text, parse_span, too_broad
 from backend.logapi.users import effective_filter_fields
 
 MAX_SRC_IPS = 50
@@ -70,7 +70,7 @@ def build_source_scope(body: StreamRequest, entry: dict) -> IPScope | None:
         if span is None:
             raise api_error(422, "src_ip_invalid", f"Invalid source IP: {value[:80]}")
         if too_broad(span) and not unfiltered:
-            raise api_error(422, "src_ip_too_broad", f"Range too large (at most /23 or /64): {value[:80]}")
+            raise api_error(422, "src_ip_too_broad", f"Range too large ({limit_text()}): {value[:80]}")
         if allowed is not None and not allowed.covers(span):
             raise api_error(403, "src_ip_not_allowed", f"Source IP not allowed: {value[:80]}")
         spans.append(span)
@@ -107,7 +107,7 @@ def _build_spec(item: FilterItem, entry: dict, allowed_fields: frozenset[str]) -
         if span is None:
             raise api_error(422, "filter_invalid", f"Invalid IP: {field.value}")
         if too_broad(span):
-            raise api_error(422, "filter_too_broad", f"Range too large (at most /23 or /64): {field.value}")
+            raise api_error(422, "filter_too_broad", f"Range too large ({limit_text()}): {field.value}")
         version, lo, hi = span
         if lo == hi:
             # One spelling for everybody. IPv6 goes in as a /128 so it gets compared as

@@ -28,6 +28,9 @@ export interface Me {
   source_url: string;
   // Appended to a user filter containing no "@". Empty appends nothing.
   user_domain_suffix: string;
+  // biggest allowed net for IP filters (smallest prefix), set in the admin backend
+  filter_min_ipv4_prefix?: number;
+  filter_min_ipv6_prefix?: number;
 }
 
 export type FilterField =
@@ -436,4 +439,107 @@ export interface UpdateCheck {
   ahead?: number;
   update_available?: boolean;
   remote_latest?: string;
+}
+
+// -- Top Talker (backend/api/toptalk_routes.py) ------------------------
+export type TalkDimension = "src_ip" | "user" | "location" | "dest" | "domain" | "app";
+export type TalkSort = "total" | "down" | "up" | "logs";
+export type TalkFeed = "web" | "fw";
+export type TalkMode = "src_ip" | "location";
+
+export interface TalkQuery {
+  group: TalkDimension;
+  where: [TalkDimension, string][];
+  feeds: TalkFeed[];
+  blocked: boolean;
+  sort: TalkSort;
+  // top N from the client (management view), otherwise the setting
+  limit?: number | null;
+}
+
+export interface TalkState {
+  sid: string;
+  running: boolean;
+  has_data: boolean;
+  // "" running (or never started), "idle" nobody there, "user" stopped by hand, "error" broke
+  stopped_reason: "" | "idle" | "user" | "error";
+  source: { mode: TalkMode; values: string[] } | null;
+  obfuscated: boolean;
+  query: TalkQuery;
+  limits: {
+    slots: number;
+    display_rows: number;
+    max_sessions: number;
+    running_sessions: number;
+    idle_minutes: number;
+    window_minutes: number;
+    grace_seconds: number;
+  };
+}
+
+export interface TalkRow {
+  key: string;
+  down: number;
+  up: number;
+  logs: number;
+  web: number;
+  fw: number;
+}
+
+export interface TalkResult {
+  running: boolean;
+  group: TalkDimension;
+  where: [TalkDimension, string][];
+  sort: TalkSort;
+  limit: number;
+  rows: TalkRow[];
+  groups: number;
+  // more entries beyond the top N shown
+  more: TalkRow | null;
+  // small traffic that isn't tracked one by one any more (folded when a list was full)
+  small: TalkRow | null;
+  totals: TalkRow;
+  // what shares and totals refer to: everything at the top, the selection when drilled down
+  scope: TalkRow;
+  reference: TalkRow | null;
+  // FW entries to the web proxy that don't count (they're in the web feed) and the list used
+  fw_skipped: TalkRow | null;
+  fw_skip: string[];
+  coverage: {
+    seconds: number;
+    window_seconds: number;
+    bucket_seconds: number;
+    seen: number;
+    slots: number;
+    pruned_entries: number;
+    // FW packets (aggregate logging, 15 min) and long sessions that only count partly
+    aggregated_logs: number;
+    prorated_logs: number;
+  };
+  series: { t: number; down: number; up: number }[];
+  series_seconds: number;
+  // newest log time per feed (epoch seconds, null = none yet) and the server time next to it
+  newest?: { web: number | null; fw: number | null };
+  server_now?: number;
+}
+
+// an expanded row: its top 10, split by whatever was picked
+export type TalkDetail = TalkResult & { value: string };
+
+// management view: an open node (path to it + what it's split by) and the breakdown
+// the server sends for it
+export interface TalkNode {
+  id: string;
+  path: [TalkDimension, string][];
+  group: TalkDimension;
+  // own top N for this card, without it CHILD_LIMIT applies
+  limit?: number;
+}
+export interface TalkNodeResult {
+  id: string;
+  where: [TalkDimension, string][];
+  group: TalkDimension;
+  rows: TalkRow[];
+  more: TalkRow | null;
+  groups: number;
 }

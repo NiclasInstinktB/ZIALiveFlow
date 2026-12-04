@@ -56,6 +56,10 @@ class MeResponse(BaseModel):
     source_url: str
     # Appended to a user filter that contains no "@".
     user_domain_suffix: str
+    # widest network an IP filter may cover (smallest prefix), so the form checks the
+    # same limit the server does
+    filter_min_ipv4_prefix: int = 23
+    filter_min_ipv6_prefix: int = 64
 
 
 class ChangePasswordRequest(BaseModel):
@@ -171,6 +175,8 @@ def _me(principal: Principal) -> MeResponse:
         default_language=settings.default_language.strip().lower(),
         source_url=settings.source_url.strip(),
         user_domain_suffix=settings.user_domain_suffix.strip(),
+        filter_min_ipv4_prefix=settings.filter_min_ipv4_prefix,
+        filter_min_ipv6_prefix=settings.filter_min_ipv6_prefix,
     )
 
 

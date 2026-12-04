@@ -424,17 +424,25 @@ interface FilterError {
   /** The offending value when several were entered with commas. */
   part?: string;
 }
+// biggest allowed net as the smallest prefix, comes from the settings via /api/auth/me
+interface PrefixLimits {
+  v4: number;
+  v6: number;
+}
 function ipv4ToInt(v: string): number {
   return v.split(".").reduce((acc, p) => acc * 256 + Number(p), 0);
 }
 /** Range `from-to`; the IPv4 short form `10.20.30.10-50` replaces only the last octet. */
-function validateRange(v: string): FilterError | null {
+function validateRange(v: string, limits: PrefixLimits): FilterError | null {
   const [lo, hiRaw, ...rest] = v.split("-").map((p) => p.trim());
   if (rest.length || !lo || !hiRaw) return { key: "live.err.badRange" };
   const hi = /^\d+$/.test(hiRaw) && isValidIPv4(lo) ? lo.replace(/\d+$/, hiRaw) : hiRaw;
   if (isValidIPv4(lo) && isValidIPv4(hi)) {
-    // Same limit as for CIDR: at most a /23 (512 addresses), server protection
-    if (Math.abs(ipv4ToInt(hi) - ipv4ToInt(lo)) + 1 > 512) return { key: "live.err.rangeTooLarge" };
+    // same limit as for CIDR, protects the server. default /23 = 512 addresses
+    const max = 2 ** (32 - limits.v4);
+    if (Math.abs(ipv4ToInt(hi) - ipv4ToInt(lo)) + 1 > max) {
+      return { key: "live.err.rangeTooLarge", params: { max: max.toLocaleString(i18nInstance.language), prefix: limits.v4 } };
+    }
     return null;
   }
   if (isValidIPv6(lo) && isValidIPv6(hi)) return null;
@@ -445,16 +453,16 @@ function splitFilterValues(field: FilterField, value: string): string[] {
   if (!IP_FILTER_FIELDS.includes(field)) return [value.trim()];
   return value.split(/[,;]/).map((p) => p.trim()).filter(Boolean);
 }
-function validateFilter(field: FilterField, value: string): FilterError | null {
+function validateFilter(field: FilterField, value: string, limits: PrefixLimits): FilterError | null {
   const parts = splitFilterValues(field, value);
   if (!parts.length) return { key: "live.err.missingValue" };
   for (const p of parts) {
-    const err = validateFilterValue(field, p);
+    const err = validateFilterValue(field, p, limits);
     if (err) return parts.length > 1 ? { ...err, part: p } : err;
   }
   return null;
 }
-function validateFilterValue(field: FilterField, value: string): FilterError | null {
+function validateFilterValue(field: FilterField, value: string, limits: PrefixLimits): FilterError | null {
   const v = value.trim();
   if (!v) return { key: "live.err.missingValue" };
   const hasWildcard = v.includes("*") || v.includes("?");
@@ -474,11 +482,11 @@ function validateFilterValue(field: FilterField, value: string): FilterError | n
   if (v.includes("/")) {
     if (!isValidCIDR(v)) return { key: "live.err.badCidr" };
     const [ip, prefix] = v.split("/");
-    const minPrefix = ip.includes(":") ? 64 : 23; // /23 = largest allowed network (server protection)
+    const minPrefix = ip.includes(":") ? limits.v6 : limits.v4; // biggest allowed net, set in the admin backend
     if (Number(prefix) < minPrefix) return { key: "live.err.netTooLarge", params: { prefix: minPrefix } };
     return null;
   }
-  if (v.includes("-")) return validateRange(v);
+  if (v.includes("-")) return validateRange(v, limits);
   if (hasWildcard) {
     if (!/^[0-9a-fA-F.:*?]+$/.test(v)) return { key: "live.err.badPattern" };
     return null;
@@ -531,11 +539,16 @@ export function LiveView({
   retentionMinutes,
   userDomain,
   obfuscated,
+  minPrefix4 = 23,
+  minPrefix6 = 64,
 }: {
   retentionMinutes: number;
   userDomain: string;
   obfuscated: boolean;
+  minPrefix4?: number;
+  minPrefix6?: number;
 }) {
+  const prefixLimits = useMemo(() => ({ v4: minPrefix4, v6: minPrefix6 }), [minPrefix4, minPrefix6]);
   const { t, i18n } = useTranslation();
   const selectableFields = useMemo(() => allowedFilterFields(obfuscated), [obfuscated]);
   const [groups, setGroups] = useState<FilterGroup[]>([]);
@@ -552,7 +565,9 @@ export function LiveView({
   const [connected, setConnected] = useState(false);
   const [paused, setPaused] = useState(false);
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState<number | null>(null);
+  // detail window: a copy of the record, so it stays put even when the row scrolls out
+  // of the table. the row gets highlighted while it's still there
+  const [selected, setSelected] = useState<FlowRecord | null>(null);
   // Filter fields the server refused for this session. It drops them from the filter
   // and says so in the snapshot, so the bar must not keep showing them as active.
   const [deniedFields, setDeniedFields] = useState<FilterField[]>([]);
@@ -599,7 +614,7 @@ export function LiveView({
   const reconnectRef = useRef<number | null>(null);
   const closingRef = useRef(false);
 
-  const draftError = draftValue.trim() ? validateFilter(draftField, draftValue) : null;
+  const draftError = draftValue.trim() ? validateFilter(draftField, draftValue, prefixLimits) : null;
 
   // ── Load prefs + global chips ──────────────────────────────────
   useEffect(() => {
@@ -791,7 +806,6 @@ export function LiveView({
         setRecords(next);
         if (msg.stats) setStats(msg.stats);
         // a feed toggle keeps the rows now, so keep the open one open too if it survived
-        setExpanded((cur) => (cur !== null && next.some((r) => r.id === cur) ? cur : null));
         // Fields the server threw out of the filter (someone lost the logs permission
         // mid-session, for instance). Every snapshot carries the current answer, so an
         // empty list clears the warning again.
@@ -1585,80 +1599,16 @@ export function LiveView({
           </thead>
           <tbody>
             {shown.map((r) => (
-              <Fragment key={r.id}>
-                <tr
-                  className={`sev-${r.severity} ${expanded === r.id ? "open" : ""}`}
-                  onClick={() => setExpanded(expanded === r.id ? null : r.id)}
-                >
-                  {visibleCols.map((c) => (
-                    <td key={c.key}>{c.render(r, t)}</td>
-                  ))}
-                </tr>
-                {expanded === r.id && (
-                  <tr className="detail-row">
-                    <td colSpan={Math.max(1, visibleCols.length)}>
-                      <div className="detail-grid">
-                        <Detail k={t("live.detail.logTime")} v={logTime(r)} />
-                        <Detail k={t("live.detail.receivedServer")} v={clock(r.received_at)} />
-                        <Detail k={t("live.detail.user")} v={r.user} />
-                        {r.location && <Detail k={t("live.detail.location")} v={r.location} />}
-                        {r.dept && <Detail k={t("live.detail.dept")} v={r.dept} />}
-                        <Detail k={t("live.detail.src")} v={`${r.src_ip}${port(r.src_port)}`} />
-                        <Detail k={t("live.detail.dst")} v={`${r.dst_ip}${port(r.dst_port)}`} />
-                        {r.server_ip && <Detail k={t("live.detail.serverNat")} v={`${r.server_ip}${port(r.server_port)}`} />}
-                        {r.client_public_ip && <Detail k={t("live.detail.clientPublicIp")} v={r.client_public_ip} />}
-                        <Detail k={t("live.detail.proto")} v={r.proto} />
-                        <Detail k={t("live.detail.action")} v={r.action} />
-                        <Detail k={t("live.detail.bytes")} v={`${r.bytes_tx} / ${r.bytes_rx}`} />
-                        {r.http_method && <Detail k={t("live.detail.httpMethod")} v={r.http_method} />}
-                        {r.http_status && <Detail k={t("live.detail.httpStatus")} v={r.http_status} />}
-                        {r.category && <Detail k={t("live.detail.category")} v={r.category} />}
-                        {r.url_class && <Detail k={t("live.detail.urlClass")} v={r.url_class} />}
-                        {r.app_name && <Detail k={t("live.detail.app")} v={`${r.app_name}${r.app_class ? ` (${r.app_class})` : ""}`} />}
-                        {r.nwservice && <Detail k={t("live.detail.nwservice")} v={r.nwservice} />}
-                        {r.tls_version && <Detail k={t("live.detail.clientTls")} v={`${r.tls_version} ${r.tls_cipher}`} />}
-                        {r.server_tls_version && <Detail k={t("live.detail.serverTls")} v={r.server_tls_version} />}
-                        {r.threat_name && <Detail k={t("live.detail.threat")} v={`${r.threat_name} (${r.threat_category})`} />}
-                        {r.risk_score != null && r.risk_score > 0 && <Detail k={t("live.detail.riskScore")} v={String(r.risk_score)} />}
-                        {r.dest_country && <Detail k={t("live.detail.destCountry")} v={r.dest_country} />}
-                        {r.tunnel_type && <Detail k={t("live.detail.tunnel")} v={r.tunnel_type} />}
-                        {r.device_name && <Detail k={t("live.detail.device")} v={`${r.device_name}${r.device_owner ? ` / ${r.device_owner}` : ""}`} />}
-                        {r.content_type && <Detail k={t("live.detail.contentType")} v={r.content_type} />}
-                        {r.duration_ms != null && <Detail k={t("live.detail.duration")} v={`${r.duration_ms} ms`} />}
-                        {r.num_sessions != null && <Detail k={t("live.detail.sessions")} v={String(r.num_sessions)} />}
-                        {r.user_agent && <Detail k={t("live.detail.userAgent")} v={r.user_agent} wide />}
-                        {r.reason && <Detail k={t("live.detail.reason")} v={r.reason} />}
-                        {r.rule && <Detail k={t("live.detail.rule")} v={`${r.rule}${r.rule_type ? ` (${r.rule_type})` : ""}`} />}
-                        {r.fwd_rule && <Detail k={t("live.detail.fwdRule")} v={r.fwd_rule} />}
-                        {r.url_policy && <Detail k={t("live.detail.urlPolicy")} v={r.url_policy} />}
-                        {r.gateway && <Detail k={t("live.detail.gateway")} v={r.gateway} />}
-                        {r.ssl_inspected && <Detail k={t("live.detail.sslInspected")} v={r.ssl_inspected} />}
-                        {r.ssl_policy && <Detail k={t("live.detail.sslPolicy")} v={r.ssl_policy} />}
-                        {r.ssl_policy_reason && <Detail k={t("live.detail.sslReason")} v={r.ssl_policy_reason} />}
-                        {r.flow_type && <Detail k={t("live.detail.flowType")} v={r.flow_type} />}
-                        {r.logtype === "dns" && (
-                          <>
-                            <Detail k={t("live.detail.dnsQuery")} v={`${r.dns_req_type} ${r.dns_req_action}`.trim()} />
-                            {r.dns_req_rule && <Detail k={t("live.detail.dnsReqRule")} v={r.dns_req_rule} />}
-                            <Detail k={t("live.detail.dnsResponse")} v={`${r.dns_res_type} ${r.dns_response}`.trim()} />
-                            {r.dns_res_action && <Detail k={t("live.detail.dnsResAction")} v={r.dns_res_action} />}
-                            {r.dns_res_rule && <Detail k={t("live.detail.dnsResRule")} v={r.dns_res_rule} />}
-                            {r.dns_error && <Detail k={t("live.detail.dnsError")} v={r.dns_error} />}
-                            {r.dns_res_ip_cat && <Detail k={t("live.detail.dnsResIpCat")} v={r.dns_res_ip_cat} />}
-                          </>
-                        )}
-                        {r.target && (
-                          <Detail
-                            k={t(r.logtype === "dns" ? "live.detail.targetDns" : "live.detail.target")}
-                            v={r.target}
-                            wide
-                          />
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
+              <tr
+                key={r.id}
+                className={`sev-${r.severity} ${selected?.id === r.id ? "selected" : ""}`}
+                onClick={() => setSelected(selected?.id === r.id ? null : r)}
+                title={t("live.win.open")}
+              >
+                {visibleCols.map((c) => (
+                  <td key={c.key}>{c.render(r, t)}</td>
+                ))}
+              </tr>
             ))}
             {shown.length === 0 && (
               <tr>
@@ -1677,6 +1627,20 @@ export function LiveView({
 
       {editing && (
         <ChipEditor initial={editing} canGlobal={canEditGlobal} onSave={saveChip} onClose={() => setEditing(null)} />
+      )}
+
+      {selected && (
+        <FlowWindow
+          rec={selected}
+          index={shown.findIndex((x) => x.id === selected.id)}
+          count={shown.length}
+          onClose={() => setSelected(null)}
+          onStep={(delta) => {
+            const i = shown.findIndex((x) => x.id === selected.id);
+            const next = i >= 0 ? shown[i + delta] : undefined;
+            if (next) setSelected(next);
+          }}
+        />
       )}
     </div>
   );
@@ -1872,11 +1836,281 @@ function fmtIdle(seconds: number, t: TFunction): string {
   return t("live.feed.idleHours", { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
 }
 
-function Detail({ k, v, wide }: { k: string; v: string; wide?: boolean }) {
+// -- detail window ------------------------------------------------
+// moves freely, so you can read a log without pausing the feed. position and size are
+// remembered by the browser. esc closes, arrow up/down steps through the table
+const WIN_KEY = "liveflow.window";
+interface WinBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function clampBox(b: WinBox): WinBox {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const w = Math.min(Math.max(b.w, 360), W - 16);
+  const h = Math.min(Math.max(b.h, 240), H - 16);
+  return { w, h, x: Math.min(Math.max(8, b.x), W - 140), y: Math.min(Math.max(8, b.y), H - 60) };
+}
+
+type FwRow = [label: string, value: string | null | undefined, wide?: boolean];
+
+function fwBytes(n: number): string {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(i === 0 ? 0 : v < 10 ? 2 : 1)} ${u[i]}`;
+}
+
+function flowSections(r: FlowRecord, t: TFunction): { title: string; rows: FwRow[] }[] {
+  const app = r.app_name ? `${r.app_name}${r.app_class ? ` (${r.app_class})` : ""}` : "";
+  const http = [r.http_method, r.http_status].filter(Boolean).join(" ");
+  const sections: { title: string; rows: FwRow[] }[] = [
+    {
+      title: t("live.win.who"),
+      rows: [
+        [t("live.detail.user"), r.user],
+        [t("live.detail.dept"), r.dept],
+        [t("live.detail.device"), r.device_name],
+        [t("live.win.deviceOwner"), r.device_owner],
+        [t("live.detail.location"), r.location],
+        [t("live.detail.src"), `${r.src_ip}${port(r.src_port)}`],
+        [t("live.detail.clientPublicIp"), r.client_public_ip],
+      ],
+    },
+    {
+      title: t("live.win.where"),
+      rows: [
+        [t(r.logtype === "dns" ? "live.detail.targetDns" : "live.detail.target"), r.target, true],
+        [t("live.win.host"), r.host && r.host !== r.target ? r.host : ""],
+        [t("live.win.dstIp"), r.dst_ip ? `${r.dst_ip}${port(r.dst_port)}` : ""],
+        [t("live.detail.serverNat"), r.server_ip ? `${r.server_ip}${port(r.server_port)}` : ""],
+        [t("live.detail.category"), r.category],
+        [t("live.detail.urlClass"), r.url_class],
+        [t("live.detail.app"), app],
+        [t("live.detail.nwservice"), r.nwservice],
+        [t("live.detail.destCountry"), r.dest_country],
+      ],
+    },
+    {
+      title: t("live.win.decision"),
+      rows: [
+        [t("live.detail.action"), r.action],
+        [t("live.detail.reason"), r.reason],
+        [t("live.detail.rule"), r.rule ? `${r.rule}${r.rule_type ? ` (${r.rule_type})` : ""}` : ""],
+        [t("live.detail.urlPolicy"), r.url_policy],
+        [t("live.detail.fwdRule"), r.fwd_rule],
+        [t("live.detail.gateway"), r.gateway],
+        [t("live.detail.sslInspected"), r.ssl_inspected],
+        [t("live.detail.sslPolicy"), r.ssl_policy],
+        [t("live.detail.sslReason"), r.ssl_policy_reason],
+      ],
+    },
+    {
+      title: t("live.win.connection"),
+      rows: [
+        [t("live.detail.proto"), r.proto],
+        ["HTTP", http],
+        [t("live.detail.bytes"), `↑ ${fwBytes(r.bytes_tx)}  ·  ↓ ${fwBytes(r.bytes_rx)}`, true],
+        [t("live.detail.duration"), r.duration_ms != null ? `${r.duration_ms} ms` : ""],
+        [t("live.detail.sessions"), r.num_sessions != null ? String(r.num_sessions) : ""],
+        [t("live.detail.clientTls"), r.tls_version ? `${r.tls_version} ${r.tls_cipher}`.trim() : ""],
+        [t("live.detail.serverTls"), r.server_tls_version],
+        [t("live.detail.tunnel"), r.tunnel_type],
+        [t("live.detail.flowType"), r.flow_type],
+        [t("live.detail.contentType"), r.content_type],
+        [t("live.detail.userAgent"), r.user_agent, true],
+      ],
+    },
+    {
+      title: t("live.win.security"),
+      rows: [
+        [t("live.detail.threat"), r.threat_name ? `${r.threat_name}${r.threat_category ? ` (${r.threat_category})` : ""}` : ""],
+        [t("live.detail.riskScore"), r.risk_score != null && r.risk_score > 0 ? String(r.risk_score) : ""],
+      ],
+    },
+  ];
+  if (r.logtype === "dns") {
+    sections.push({
+      title: "DNS",
+      rows: [
+        [t("live.detail.dnsQuery"), `${r.dns_req_type} ${r.dns_req_action}`.trim()],
+        [t("live.detail.dnsReqRule"), r.dns_req_rule],
+        [t("live.detail.dnsResponse"), `${r.dns_res_type} ${r.dns_response}`.trim()],
+        [t("live.detail.dnsResAction"), r.dns_res_action],
+        [t("live.detail.dnsResRule"), r.dns_res_rule],
+        [t("live.detail.dnsError"), r.dns_error],
+        [t("live.detail.dnsResIpCat"), r.dns_res_ip_cat],
+      ],
+    });
+  }
+  sections.push({
+    title: t("live.win.time"),
+    rows: [
+      [t("live.detail.logTime"), logTime(r), true],
+      [t("live.detail.receivedServer"), clock(r.received_at), true],
+    ],
+  });
+  return sections
+    .map((sec) => ({ ...sec, rows: sec.rows.filter(([, v]) => v != null && String(v).trim() !== "") }))
+    .filter((sec) => sec.rows.length > 0);
+}
+
+function FlowWindow({
+  rec,
+  index,
+  count,
+  onClose,
+  onStep,
+}: {
+  rec: FlowRecord;
+  index: number; // -1 = not in the table any more
+  count: number;
+  onClose: () => void;
+  onStep: (delta: number) => void;
+}) {
+  const { t } = useTranslation();
+  const [box, setBox] = useState<WinBox>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(WIN_KEY) || "null");
+      if (saved && typeof saved.x === "number") return clampBox(saved);
+    } catch {
+      /* whatever, use the default */
+    }
+    return clampBox({ x: window.innerWidth - 600, y: 110, w: 560, h: Math.round(window.innerHeight * 0.7) });
+  });
+  const ref = useRef<HTMLDivElement | null>(null);
+  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WIN_KEY, JSON.stringify(box));
+    } catch {
+      /* fine */
+    }
+  }, [box]);
+
+  // the size comes from the css grip in the corner, we only write it down here
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      // only keep the height when someone actually dragged the grip (then it's inline).
+      // otherwise the height fitted to the content becomes the new max and the next,
+      // longer log gets cut off
+      const userH = el.style.height ? Math.round(r.height) : null;
+      setBox((b) => {
+        const w = Math.round(r.width);
+        const h = userH ?? b.h;
+        return Math.abs(b.w - w) > 1 || Math.abs(b.h - h) > 1 ? { ...b, w, h } : b;
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest && target.closest("input, textarea, select")) return;
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        onStep(-1);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        onStep(1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, onStep]);
+
+  function startDrag(e: React.PointerEvent<HTMLDivElement>) {
+    if ((e.target as HTMLElement).closest("button")) return;
+    drag.current = { dx: e.clientX - box.x, dy: e.clientY - box.y };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function onDrag(e: React.PointerEvent<HTMLDivElement>) {
+    const d = drag.current;
+    if (!d) return;
+    setBox((b) => clampBox({ ...b, x: e.clientX - d.dx, y: e.clientY - d.dy }));
+  }
+  function endDrag() {
+    drag.current = null;
+  }
+
+  function copy(label: string, value: string) {
+    navigator.clipboard?.writeText(value).then(
+      () => {
+        setCopied(label);
+        window.setTimeout(() => setCopied((c) => (c === label ? null : c)), 1200);
+      },
+      () => undefined
+    );
+  }
+
+  const title = rec.target || rec.host || rec.dst_ip || "—";
+  const sections = flowSections(rec, t);
+
   return (
-    <div className={wide ? "detail wide" : "detail"}>
-      <span className="dk">{k}</span>
-      <span className="dv mono">{v || "—"}</span>
+    <div
+      ref={ref}
+      className={`flow-win sev-${rec.severity}`}
+      // height follows the content, the remembered size is only the upper limit
+      style={{ left: box.x, top: box.y, width: box.w, maxHeight: box.h }}
+      role="dialog"
+      aria-label={t("live.win.dialog")}
+    >
+      <div className="flow-win-head" onPointerDown={startDrag} onPointerMove={onDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+        <div className="flow-win-tags">
+          <span className={`verdict v-${rec.severity}`}>{verdictLabel(rec.verdict, t)}</span>
+          <span className={`flow-win-feed t-${rec.logtype}`}>{FEED_LABELS[rec.logtype as FeedType] ?? rec.logtype}</span>
+          <span className="muted small">{logTime(rec)}</span>
+        </div>
+        <div className="flow-win-actions">
+          <button className="ghost small" onClick={() => onStep(-1)} disabled={index <= 0} title={t("live.win.newer")}>
+            ▲
+          </button>
+          <button className="ghost small" onClick={() => onStep(1)} disabled={index < 0 || index >= count - 1} title={t("live.win.older")}>
+            ▼
+          </button>
+          <button className="ghost small" onClick={onClose} title={t("live.win.close")}>
+            ✕
+          </button>
+        </div>
+      </div>
+      <div className="flow-win-title mono" title={title}>
+        {title}
+      </div>
+      {index < 0 && <div className="flow-win-note small">{t("live.win.notInTable")}</div>}
+      <div className="flow-win-body">
+        {sections.map((sec) => (
+          <section key={sec.title} className="fw-section">
+            <h4>{sec.title}</h4>
+            <div className="fw-grid">
+              {sec.rows.map(([k, v, wide]) => (
+                <div key={k} className={`fw-row ${wide ? "wide" : ""}`}>
+                  <span className="fw-k">{k}</span>
+                  <span className="fw-v mono" onClick={() => copy(k, String(v))} title={t("live.win.copy")}>
+                    {String(v)}
+                    {copied === k && <span className="fw-copied">{t("live.win.copied")}</span>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

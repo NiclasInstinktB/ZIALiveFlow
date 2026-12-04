@@ -10,7 +10,7 @@ import fnmatch
 import ipaddress
 import re
 
-from backend.config import COL_DST_IP, COL_LOCATION, COL_SRC_IP, COL_USER, FEED_COLUMNS
+from backend.config import COL_DST_IP, COL_LOCATION, COL_SRC_IP, COL_USER, FEED_COLUMNS, settings
 from backend.ingest.models import (
     SEVERITY,
     FilterField,
@@ -44,11 +44,23 @@ _COLUMN_POSITIONS = {
 }
 _Network = (ipaddress.IPv4Network, ipaddress.IPv6Network)
 
-# Largest filter network allowed: /23 (= 512 IPv4 addresses). Wider networks such as /8
+# Largest filter network allowed, /23 by default (= 512 IPv4 addresses), adjustable via
+# filter_min_ipv4_prefix / filter_min_ipv6_prefix. Wider networks such as /8
 # would produce enormous result sets and topple the server under load, so such filters
 # are discarded here (a safeguard that does not rely on the frontend check).
-_MIN_IPV4_PREFIX = 23
+_MIN_IPV4_PREFIX = 23  # only the default now, the live value comes from min_prefix()
 _MIN_IPV6_PREFIX = 64
+
+
+def min_prefix(version: int) -> int:
+    """Smallest prefix an IP filter may use, read live from the settings."""
+    return settings.filter_min_ipv4_prefix if version == 4 else settings.filter_min_ipv6_prefix
+
+
+def max_span(version: int) -> int:
+    """How many addresses a filter network or range may cover at most."""
+    return 1 << ((32 if version == 4 else 128) - min_prefix(version))
+
 
 # ReDoS protection: at most 3 '*' per filter value. More wildcards translate into many
 # consecutive ``.*`` (fnmatch.translate) and can trigger catastrophic backtracking in the
@@ -112,8 +124,7 @@ def compile_specs(specs: list[FilterSpec]) -> list[CompiledFilter]:
             except ValueError:
                 net = None
             if net is not None:
-                min_prefix = _MIN_IPV4_PREFIX if net.version == 4 else _MIN_IPV6_PREFIX
-                if net.prefixlen < min_prefix:
+                if net.prefixlen < min_prefix(net.version):
                     # Network too wide (e.g. /8): discard it rather than overload the server.
                     log.warning("filter.cidr_too_broad", field=field, value=value, prefix=net.prefixlen)
                     continue
@@ -123,8 +134,7 @@ def compile_specs(specs: list[FilterSpec]) -> list[CompiledFilter]:
         if field in _IP_FIELDS and "-" in value:
             rng = parse_ip_range(value)
             if rng is not None:
-                max_bits = 32 - _MIN_IPV4_PREFIX if rng.version == 4 else 128 - _MIN_IPV6_PREFIX
-                if rng.hi - rng.lo + 1 > 1 << max_bits:
+                if rng.hi - rng.lo + 1 > max_span(rng.version):
                     log.warning("filter.range_too_broad", field=field, value=value)
                     continue
                 out.append((field, rng))

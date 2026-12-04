@@ -33,7 +33,7 @@ Network access needs a reverse proxy that terminates TLS:
 | `all_ips` / `src_ips` | Every source IP, or only the listed IPs, networks and ranges. | has to be chosen |
 | `feeds` | `web`, `fw`, `dns` | all |
 | `filter_fields` | Fields allowed in `groups`. Does not affect `src_ips` in the request. | all except personal fields |
-| `unfiltered` | `false`: `src_ips` is mandatory for **every** stream. `true`: streams may run without a source IP or any filter at all, and `src_ips` may be larger than /23 or /64. Either way it never sees more than it is allowed to. | `false` |
+| `unfiltered` | `false`: `src_ips` is mandatory for **every** stream. `true`: streams may run without a source IP or any filter at all, and `src_ips` may be wider than the filter limit (/23 or /64 by default). Either way it never sees more than it is allowed to. | `false` |
 | `max_records` | Records per stream, `0` = unlimited | 10000 |
 | `max_streams` | Streams at the same time, `0` = unlimited | 20 |
 | `max_minutes` | Runtime per stream in minutes, `0` = unlimited | 30 |
@@ -86,7 +86,7 @@ that really apply), `max_records`, `max_streams`, `max_minutes`, `expires_on`.
 | Field | Rule |
 |---|---|
 | `actor` | Required, 1 to 120 characters. Who or what started the query. It only goes into the audit log and is **not** a permission check. |
-| `src_ips` | **Required.** Up to 50 IPs, networks or ranges, combined with OR. Each may be at most a /23 or /64, unless the API user has `unfiltered`. Other filters do not replace it. Only with `unfiltered` may it be left out, and then all allowed source IPs apply. |
+| `src_ips` | **Required.** Up to 50 IPs, networks or ranges, combined with OR. Each may be at most a /23 or /64 by default (the admin settings `filter_min_ipv4_prefix` and `filter_min_ipv6_prefix` change that), unless the API user has `unfiltered`. Other filters do not replace it. Only with `unfiltered` may it be left out, and then all allowed source IPs apply. |
 | `feeds` | Optional. Without it, all allowed feeds are used. |
 | `groups`, `join` | Optional. Up to 10 groups with 20 filters in total. A value may have up to 256 characters and 3 `*`. |
 

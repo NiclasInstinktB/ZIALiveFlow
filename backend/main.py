@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend import __version__ as APP_VERSION
 from backend import runtime  # sets the process start time (uptime)  # noqa: F401
-from backend import audit, chips_store, ldap_config, oidc_config, settings_store
+from backend import audit, chips_store, ldap_config, log_buffer, oidc_config, settings_store
 from backend.api import (
     admin_routes,
     apiuser_routes,
@@ -26,6 +26,7 @@ from backend.api import (
     prefs_routes,
     sso_routes,
     stream_routes,
+    toptalk_routes,
 )
 from backend.auth.store import get_admin_store
 from backend.config import PROJECT_ROOT, settings
@@ -40,6 +41,9 @@ log = get_logger("main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # hook into uvicorn again: if someone starts us via uvicorn.run(), uvicorn sets up
+    # its logging only after the import and throws our handler out in the process
+    log_buffer.attach_uvicorn()
     # Apply the stored admin settings before anything else reads them. The hardening
     # checks, the time zone resolution and the startup log below all report settings,
     # so running this later would make them describe the env file instead of what the
@@ -186,6 +190,7 @@ def create_app() -> FastAPI:
     app.include_router(prefs_routes.router)
     app.include_router(chips_routes.router)
     app.include_router(stream_routes.router)
+    app.include_router(toptalk_routes.router)
     app.include_router(admin_routes.router)
     app.include_router(apiuser_routes.router)
     app.include_router(logapi_routes.router)
