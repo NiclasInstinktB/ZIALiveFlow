@@ -44,22 +44,30 @@ _COLUMN_POSITIONS = {
 }
 _Network = (ipaddress.IPv4Network, ipaddress.IPv6Network)
 
-# Largest filter network allowed, /23 by default (= 512 IPv4 addresses), adjustable via
-# filter_min_ipv4_prefix / filter_min_ipv6_prefix. Wider networks such as /8
-# would produce enormous result sets and topple the server under load, so such filters
-# are discarded here (a safeguard that does not rely on the frontend check).
-_MIN_IPV4_PREFIX = 23  # only the default now, the live value comes from min_prefix()
+# Largest filter network allowed, /23 by default (= 512 IPv4 addresses). For the live
+# flow the admin can change it (filter_min_ipv4_prefix / filter_min_ipv6_prefix), the log
+# API keeps these fixed values, its users get wider access via `unfiltered` instead.
+# Wider networks such as /8 would produce enormous result sets and topple the server
+# under load, so such filters are discarded here (a safeguard that does not rely on the
+# frontend check).
+_MIN_IPV4_PREFIX = 23
 _MIN_IPV6_PREFIX = 64
+FIXED_PREFIXES = (_MIN_IPV4_PREFIX, _MIN_IPV6_PREFIX)
+
+# (ipv4 prefix, ipv6 prefix), None = whatever the settings say right now
+PrefixLimits = tuple[int, int] | None
 
 
-def min_prefix(version: int) -> int:
-    """Smallest prefix an IP filter may use, read live from the settings."""
+def min_prefix(version: int, limits: PrefixLimits = None) -> int:
+    """Smallest prefix an IP filter may use. Without limits it is read live from the settings."""
+    if limits is not None:
+        return limits[0] if version == 4 else limits[1]
     return settings.filter_min_ipv4_prefix if version == 4 else settings.filter_min_ipv6_prefix
 
 
-def max_span(version: int) -> int:
+def max_span(version: int, limits: PrefixLimits = None) -> int:
     """How many addresses a filter network or range may cover at most."""
-    return 1 << ((32 if version == 4 else 128) - min_prefix(version))
+    return 1 << ((32 if version == 4 else 128) - min_prefix(version, limits))
 
 
 # ReDoS protection: at most 3 '*' per filter value. More wildcards translate into many
@@ -102,7 +110,7 @@ def parse_ip_range(value: str) -> IPRange | None:
     return IPRange(lo.version, a, b)
 
 
-def compile_specs(specs: list[FilterSpec]) -> list[CompiledFilter]:
+def compile_specs(specs: list[FilterSpec], limits: PrefixLimits = None) -> list[CompiledFilter]:
     """Precompile the filters ONCE when they are set, so the hot loop stays cheap.
 
     - IP fields containing ``/`` → CIDR network (e.g. ``10.20.30.0/24`` or ``/23``),
@@ -124,7 +132,7 @@ def compile_specs(specs: list[FilterSpec]) -> list[CompiledFilter]:
             except ValueError:
                 net = None
             if net is not None:
-                if net.prefixlen < min_prefix(net.version):
+                if net.prefixlen < min_prefix(net.version, limits):
                     # Network too wide (e.g. /8): discard it rather than overload the server.
                     log.warning("filter.cidr_too_broad", field=field, value=value, prefix=net.prefixlen)
                     continue
@@ -134,7 +142,7 @@ def compile_specs(specs: list[FilterSpec]) -> list[CompiledFilter]:
         if field in _IP_FIELDS and "-" in value:
             rng = parse_ip_range(value)
             if rng is not None:
-                if rng.hi - rng.lo + 1 > max_span(rng.version):
+                if rng.hi - rng.lo + 1 > max_span(rng.version, limits):
                     log.warning("filter.range_too_broad", field=field, value=value)
                     continue
                 out.append((field, rng))
@@ -151,7 +159,7 @@ def compile_specs(specs: list[FilterSpec]) -> list[CompiledFilter]:
     return out
 
 
-def compile_groups(groups: list[FilterGroup]) -> list[CompiledGroup]:
+def compile_groups(groups: list[FilterGroup], limits: PrefixLimits = None) -> list[CompiledGroup]:
     """Precompile the groups; empty groups drop out.
 
     This matters for AND groups: if ``compile_specs`` discards one condition (CIDR too
@@ -164,7 +172,7 @@ def compile_groups(groups: list[FilterGroup]) -> list[CompiledGroup]:
         g = group.normalized()
         if not g.items:
             continue
-        compiled = compile_specs(g.items)
+        compiled = compile_specs(g.items, limits)
         if not compiled:
             continue
         if g.op is FilterOp.AND and len(compiled) < len(g.items):

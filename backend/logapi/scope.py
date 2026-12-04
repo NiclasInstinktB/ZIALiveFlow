@@ -15,7 +15,7 @@ import ipaddress
 from bisect import bisect_right
 from functools import lru_cache
 
-from backend.ingest.parser import max_span, min_prefix, parse_ip_range
+from backend.ingest.parser import FIXED_PREFIXES, max_span, parse_ip_range
 
 # (IP version, first address, last address)
 Span = tuple[int, int, int]
@@ -37,14 +37,10 @@ def parse_span(value: str) -> Span | None:
 
 
 def too_broad(span: Span) -> bool:
-    """Bigger than the largest filter network (a setting, /23 or /64 by default)?"""
+    """Bigger than /23 or /64? Fixed for the API on purpose, the live flow setting does
+    not apply here. Wider access is what `unfiltered` on the API user is for."""
     version, lo, hi = span
-    return hi - lo + 1 > max_span(version)
-
-
-def limit_text() -> str:
-    """The limit that applies right now, for error messages."""
-    return f"at most /{min_prefix(4)} or /{min_prefix(6)}"
+    return hi - lo + 1 > max_span(version, FIXED_PREFIXES)
 
 
 @lru_cache(maxsize=65536)

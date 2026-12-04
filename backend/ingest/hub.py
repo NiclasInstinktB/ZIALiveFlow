@@ -98,6 +98,9 @@ class FeedStat:
 class View:
     """Isolated view belonging to a single user / WS session."""
 
+    # how wide an IP filter may be. None = the live flow setting, API streams override it
+    prefix_limits: parser.PrefixLimits = None
+
     __slots__ = (
         "_buffer", "_groups", "_join", "_feeds", "_compiled", "queue", "_matched", "_dropped_slow", "created_at",
     )
@@ -135,7 +138,7 @@ class View:
         self._groups = new_groups
         self._join = join
         self._feeds = None if feeds is None or feeds >= set(FEED_COLUMNS) else frozenset(feeds)
-        self._compiled = parser.compile_groups(self._groups)
+        self._compiled = parser.compile_groups(self._groups, self.prefix_limits)
         if self._join is FilterOp.AND and len(self._compiled) < len(self._groups):
             # Same reasoning as inside an AND group (see parser.compile_groups): a group
             # discarded by the server protection would leave the AND join matching MORE

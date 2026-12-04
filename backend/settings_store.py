@@ -157,9 +157,9 @@ SPECS: dict[str, Spec] = {
                                hint="Hard ceiling on buffered records."),
     # read whenever a filter gets set, so it applies from the next filter on.
     "filter_min_ipv4_prefix": Spec("int", "live", lo=0, hi=32,
-                                   hint="Widest network an IP filter may cover in the live flow and the API "
+                                   hint="Widest network an IP filter may cover in the live flow "
                                         "(23 = /23, 512 addresses). Lower allows wider networks but costs CPU "
-                                        "and buffer. Use Top Talker for wide networks."),
+                                        "and buffer. Use Top Talker for wide networks. The log API is not affected."),
     "filter_min_ipv6_prefix": Spec("int", "live", lo=0, hi=128,
                                    hint="The same for IPv6 (64 = /64)."),
     # Top talker. all of these get read fresh per line or per tick, so they apply at once.

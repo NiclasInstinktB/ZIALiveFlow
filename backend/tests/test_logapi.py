@@ -16,11 +16,13 @@ from backend.auth.store import AdminStore, get_admin_store
 from backend.auth.throttle import LoginThrottle
 from backend.auth.tokens import create_session_token, decode_session_token
 from backend.config import FW_COLUMNS, settings
+from backend.ingest import parser
 from backend.ingest.hub import get_hub
+from backend.ingest.models import FilterField, FilterGroup, FilterOp, FilterSpec
 from backend.ingest.redact import REDACTED_FIELDS
 from backend.logapi import streams, tokens, users
 from backend.logapi.filters import StreamRequest, build_feeds, build_groups, build_source_scope
-from backend.logapi.scope import IPScope, limit_text, parse_span, too_broad
+from backend.logapi.scope import IPScope, parse_span, too_broad
 
 ADMIN = "/api/admin/api-users"
 STREAM = "/api/v1/logs/stream"
@@ -664,8 +666,20 @@ def test_generated_api_docs_are_not_public(path):
     assert _client().get(path).status_code == 404
 
 
-def test_api_limit_follows_the_setting(monkeypatch):
+def test_api_limit_ignores_the_live_flow_setting(monkeypatch):
+    # the setting is for the live flow only. API users get wider access via `unfiltered`
     monkeypatch.setattr(settings, "filter_min_ipv4_prefix", 16)
-    assert not too_broad(parse_span("10.20.0.0/16")) and too_broad(parse_span("10.0.0.0/15"))
-    # the error text has to name the limit that actually applies, not a hardcoded /23
-    assert limit_text() == "at most /16 or /64"
+    monkeypatch.setattr(settings, "filter_min_ipv6_prefix", 48)
+    assert too_broad(parse_span("10.20.0.0/16")) and not too_broad(parse_span("10.20.30.0/23"))
+    assert too_broad(parse_span("2001:db8::/48")) and not too_broad(parse_span("2001:db8::/64"))
+    assert _code(_attempt({"src_ips": ["10.20.0.0/16"]})) == (422, "src_ip_too_broad")
+
+
+def test_running_api_streams_keep_the_fixed_limit(monkeypatch):
+    # a stricter live flow setting must not quietly drop a /23 the API already accepted,
+    # that would make an AND group match more than asked for
+    monkeypatch.setattr(settings, "filter_min_ipv4_prefix", 24)
+    group = FilterGroup(op=FilterOp.OR, items=[FilterSpec(field=FilterField.DST_IP, value="10.20.30.0/23")])
+    assert streams.LogStream.prefix_limits == (23, 64)
+    assert len(parser.compile_groups([group], streams.LogStream.prefix_limits)) == 1
+    assert parser.compile_groups([group]) == []  # the live flow follows the setting

@@ -229,10 +229,11 @@ class Settings(BaseSettings):
     retention_minutes: int = Field(default=30, ge=1, le=60)
     # Hard cap on retained records (memory safety net).
     buffer_max_records: int = Field(default=200_000, ge=1_000, le=5_000_000)
-    # Largest network an IP filter may cover in the live flow (and in the log API),
-    # given as the smallest allowed prefix. /23 = 512 addresses. lower it and wider
-    # networks are allowed, but every hit then gets fully parsed and buffered, which
-    # costs CPU for everyone and fills the buffer. thats what top talker is for.
+    # Largest network an IP filter may cover in the live flow, given as the smallest
+    # allowed prefix. /23 = 512 addresses. lower it and wider networks are allowed, but
+    # every hit then gets fully parsed and buffered, which costs CPU for everyone and
+    # fills the buffer. thats what top talker is for. the log API ignores this one, it
+    # has its own fixed limit and `unfiltered` per API user.
     filter_min_ipv4_prefix: int = Field(default=23, ge=0, le=32)
     filter_min_ipv6_prefix: int = Field(default=64, ge=0, le=128)
 

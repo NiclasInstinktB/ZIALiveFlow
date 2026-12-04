@@ -29,6 +29,7 @@ from backend import audit
 from backend.config import COL_SRC_IP
 from backend.ingest.hub import View, get_hub
 from backend.ingest.models import FilterGroup, FilterOp, FlowRecord
+from backend.ingest.parser import FIXED_PREFIXES
 from backend.ingest.redact import REDACTED_FIELDS
 from backend.logapi import users
 from backend.logapi.scope import IPScope
@@ -52,6 +53,9 @@ END_SHUTDOWN = "shutdown"
 
 
 class LogStream(View):
+    # the API has its own fixed limit, the live flow setting must not change it
+    prefix_limits = FIXED_PREFIXES
+
     __slots__ = (
         "id", "username", "rev", "actor", "ip", "end_code", "accepted", "wake",
         "max_streams", "_max_records", "_personal_data", "_scope", "_items", "_capacity", "_hard_end",
