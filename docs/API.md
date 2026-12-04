@@ -33,7 +33,7 @@ Network access needs a reverse proxy that terminates TLS:
 | `all_ips` / `src_ips` | Every source IP, or only the listed IPs, networks and ranges. | has to be chosen |
 | `feeds` | `web`, `fw`, `dns` | all |
 | `filter_fields` | Fields allowed in `groups`. Does not affect `src_ips` in the request. | all except personal fields |
-| `unfiltered` | `false`: `src_ips` is mandatory for **every** stream. `true`: streams may run without a source IP or any filter at all, and `src_ips` may be larger than /23 or /64. Either way it never sees more than it is allowed to. | `false` |
+| `unfiltered` | `false`: `src_ips` is mandatory for **every** stream. `true`: streams may run without a source IP or any filter at all. Either way it never sees more than it is allowed to. | `false` |
 | `max_records` | Records per stream, `0` = unlimited | 10000 |
 | `max_streams` | Streams at the same time, `0` = unlimited | 20 |
 | `max_minutes` | Runtime per stream in minutes, `0` = unlimited | 30 |
@@ -86,7 +86,7 @@ that really apply), `max_records`, `max_streams`, `max_minutes`, `expires_on`.
 | Field | Rule |
 |---|---|
 | `actor` | Required, 1 to 120 characters. Who or what started the query. It only goes into the audit log and is **not** a permission check. |
-| `src_ips` | **Required.** Up to 50 IPs, networks or ranges, combined with OR. Each may be at most a /23 or /64, unless the API user has `unfiltered`. The live flow setting for the filter size does not apply to the API. Other filters do not replace it. Only with `unfiltered` may it be left out, and then all allowed source IPs apply. |
+| `src_ips` | **Required.** Up to 50 IPs, networks or ranges, combined with OR. Any size, as long as it lies within the API user's `src_ips` (or the API user has `all_ips`). The live flow setting for the filter size does not apply to the API. Other filters do not replace it. Only with `unfiltered` may it be left out, and then all allowed source IPs apply. |
 | `feeds` | Optional. Without it, all allowed feeds are used. |
 | `groups`, `join` | Optional. Up to 10 groups with 20 filters in total. A value may have up to 256 characters and 3 `*`. |
 
@@ -124,7 +124,7 @@ format.
 |---|---|
 | 401 | `invalid_credentials` (sign-in, also for locked or expired API users), `invalid_token` |
 | 403 | `client_not_allowed`, `src_ip_not_allowed`, `feed_not_allowed`, `field_not_allowed` |
-| 422 | `invalid_request`, `src_ips_required`, `src_ip_invalid`, `src_ip_too_broad`, `too_many_src_ips`, `feed_unknown`, `field_unknown`, `field_denied` (personal field without `personal_data`), `filter_invalid`, `filter_too_broad`, `too_many_filters` |
+| 422 | `invalid_request`, `src_ips_required`, `src_ip_invalid`, `too_many_src_ips`, `feed_unknown`, `field_unknown`, `field_denied` (personal field without `personal_data`), `filter_invalid`, `too_many_filters` |
 | 429 | `login_throttled`, `too_many_streams`, both with `Retry-After` |
 | 503 | `store_unavailable` (the API user data cannot be read, access stays closed) |
 

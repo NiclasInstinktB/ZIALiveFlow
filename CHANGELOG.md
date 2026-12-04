@@ -19,7 +19,10 @@ Top Talker (new tab, permission `toptalk`):
 
 Live flow:
 - Clicking a row opens its details in a window you can move and resize. Arrow keys step through the rows, a click on a value copies it.
-- The size limit for IP filters in the live flow is a setting now (`filter_min_ipv4_prefix`, `filter_min_ipv6_prefix`, default /23 and /64), and the error message names the current limit. The log API is not affected: it keeps /23 and /64, wider only for API users with `unfiltered`.
+- The size limit for IP filters in the live flow is a setting now (`filter_min_ipv4_prefix`, `filter_min_ipv6_prefix`, default /23 and /64), and the error message names the current limit. Does not apply to the log API.
+
+Log API:
+- No more fixed /23 or /64 limit for IP filters. What a stream may see is set on the API user only (`all_ips` / `src_ips`, `unfiltered`). The error codes `src_ip_too_broad` and `filter_too_broad` are gone.
 
 Other:
 - Light theme, picked per user under My account. Dark stays the default.

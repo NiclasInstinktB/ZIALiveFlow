@@ -45,14 +45,14 @@ _COLUMN_POSITIONS = {
 _Network = (ipaddress.IPv4Network, ipaddress.IPv6Network)
 
 # Largest filter network allowed, /23 by default (= 512 IPv4 addresses). For the live
-# flow the admin can change it (filter_min_ipv4_prefix / filter_min_ipv6_prefix), the log
-# API keeps these fixed values, its users get wider access via `unfiltered` instead.
+# flow the admin can change it (filter_min_ipv4_prefix / filter_min_ipv6_prefix). The log
+# API has no size limit at all, what an API user may see is set on the API user.
 # Wider networks such as /8 would produce enormous result sets and topple the server
 # under load, so such filters are discarded here (a safeguard that does not rely on the
 # frontend check).
 _MIN_IPV4_PREFIX = 23
 _MIN_IPV6_PREFIX = 64
-FIXED_PREFIXES = (_MIN_IPV4_PREFIX, _MIN_IPV6_PREFIX)
+NO_PREFIX_LIMIT = (0, 0)  # log API, /0 is fine there
 
 # (ipv4 prefix, ipv6 prefix), None = whatever the settings say right now
 PrefixLimits = tuple[int, int] | None

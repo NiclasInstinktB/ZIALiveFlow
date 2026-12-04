@@ -13,10 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.config import FEED_COLUMNS
 from backend.ingest.models import FilterField, FilterGroup, FilterOp, FilterSpec
-from backend.ingest.parser import _IP_FIELDS, FIXED_PREFIXES, compile_specs
+from backend.ingest.parser import _IP_FIELDS, NO_PREFIX_LIMIT, compile_specs
 from backend.ingest.redact import REDACTED_FIELDS
 from backend.logapi.errors import api_error
-from backend.logapi.scope import IPScope, build_scope, parse_span, too_broad
+from backend.logapi.scope import IPScope, build_scope, parse_span
 from backend.logapi.users import effective_filter_fields
 
 MAX_SRC_IPS = 50
@@ -69,8 +69,6 @@ def build_source_scope(body: StreamRequest, entry: dict) -> IPScope | None:
         span = parse_span(value)
         if span is None:
             raise api_error(422, "src_ip_invalid", f"Invalid source IP: {value[:80]}")
-        if too_broad(span) and not unfiltered:
-            raise api_error(422, "src_ip_too_broad", f"Range too large (at most /23 or /64): {value[:80]}")
         if allowed is not None and not allowed.covers(span):
             raise api_error(403, "src_ip_not_allowed", f"Source IP not allowed: {value[:80]}")
         spans.append(span)
@@ -106,15 +104,13 @@ def _build_spec(item: FilterItem, entry: dict, allowed_fields: frozenset[str]) -
         span = parse_span(value)
         if span is None:
             raise api_error(422, "filter_invalid", f"Invalid IP: {field.value}")
-        if too_broad(span):
-            raise api_error(422, "filter_too_broad", f"Range too large (at most /23 or /64): {field.value}")
         version, lo, hi = span
         if lo == hi:
             # One spelling for everybody. IPv6 goes in as a /128 so it gets compared as
             # a number and not as text.
             value = str(ipaddress.IPv4Address(lo)) if version == 4 else f"{ipaddress.IPv6Address(lo)}/128"
     spec = FilterSpec(field=field, value=value)
-    if len(compile_specs([spec], FIXED_PREFIXES)) != 1:  # too many wildcards, for example
+    if len(compile_specs([spec], NO_PREFIX_LIMIT)) != 1:  # too many wildcards, for example
         raise api_error(422, "filter_invalid", f"Unusable filter value: {field.value}")
     return spec
 

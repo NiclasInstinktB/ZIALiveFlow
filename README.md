@@ -242,7 +242,7 @@ appearing. The firewall and DNS feeds send epoch milliseconds and are unaffected
    An IP filter may cover at most a /23 (IPv4) or a /64 (IPv6) by default. Wider networks
    cost CPU and fill the buffer fast. Admins can change the limit in the settings
    (`filter_min_ipv4_prefix`, `filter_min_ipv6_prefix`). It only applies to the live flow,
-   the log API keeps /23 and /64 and has `unfiltered` per API user instead. For "who is
+   in the log API the API user decides what it may see. For "who is
    busy in this whole network", [Top Talker](#top-talker) is the better tool.
 
    Filters sit in **groups**. Within a group the group operator applies, between groups the

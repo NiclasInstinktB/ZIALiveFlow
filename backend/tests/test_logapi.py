@@ -22,7 +22,7 @@ from backend.ingest.models import FilterField, FilterGroup, FilterOp, FilterSpec
 from backend.ingest.redact import REDACTED_FIELDS
 from backend.logapi import streams, tokens, users
 from backend.logapi.filters import StreamRequest, build_feeds, build_groups, build_source_scope
-from backend.logapi.scope import IPScope, parse_span, too_broad
+from backend.logapi.scope import IPScope, parse_span
 
 ADMIN = "/api/admin/api-users"
 STREAM = "/api/v1/logs/stream"
@@ -117,11 +117,6 @@ def test_scope_compares_ipv6_as_a_number_and_never_mixes_versions():
 )
 def test_invalid_spans_are_rejected(bad):
     assert parse_span(bad) is None
-
-
-def test_too_broad_uses_the_same_limit_as_the_live_view():
-    assert not too_broad(parse_span("10.20.30.0/23")) and too_broad(parse_span("10.20.28.0/22"))
-    assert not too_broad(parse_span("2001:db8::/64")) and too_broad(parse_span("2001:db8::/63"))
 
 
 # ── Sign-in ─────────────────────────────────────────────────────────
@@ -313,7 +308,6 @@ LIMITED = {"all_ips": False, "src_ips": ["10.20.30.0/24"]}
     ({"src_ips": ["10.20.30.1", "10.20.31.1"]}, LIMITED, (403, "src_ip_not_allowed")),
     ({"src_ips": ["10.20.30.0/23"]}, LIMITED, (403, "src_ip_not_allowed")),
     ({"src_ips": ["10.20.*"]}, {}, (422, "src_ip_invalid")),
-    ({"src_ips": ["10.0.0.0/8"]}, {}, (422, "src_ip_too_broad")),
     ({"src_ips": [IP] * 51}, {}, (422, "too_many_src_ips")),
     ({"src_ips": [IP], "feeds": ["xyz"]}, {}, (422, "feed_unknown")),
     ({"src_ips": [IP], "feeds": ["dns"]}, {"feeds": ["web"]}, (403, "feed_not_allowed")),
@@ -325,7 +319,6 @@ LIMITED = {"all_ips": False, "src_ips": ["10.20.30.0/24"]}
     (_ip_filter("host", "a*b*c*d*e"), {}, (422, "filter_invalid")),
     (_ip_filter("host", "x" * 257), {}, (422, "filter_invalid")),
     (_ip_filter("dst_ip", "10.20.30"), {}, (422, "filter_invalid")),
-    (_ip_filter("dst_ip", "10.0.0.0/8"), {}, (422, "filter_too_broad")),
     ({"src_ips": [IP], "groups": [{"items": []}]}, {}, (422, "filter_invalid")),
     ({"src_ips": [IP], "groups": [{"items": [{"field": "host", "value": "a"}] * 21}]}, {},
      (422, "too_many_filters")),
@@ -666,20 +659,29 @@ def test_generated_api_docs_are_not_public(path):
     assert _client().get(path).status_code == 404
 
 
-def test_api_limit_ignores_the_live_flow_setting(monkeypatch):
-    # the setting is for the live flow only. API users get wider access via `unfiltered`
-    monkeypatch.setattr(settings, "filter_min_ipv4_prefix", 16)
-    monkeypatch.setattr(settings, "filter_min_ipv6_prefix", 48)
-    assert too_broad(parse_span("10.20.0.0/16")) and not too_broad(parse_span("10.20.30.0/23"))
-    assert too_broad(parse_span("2001:db8::/48")) and not too_broad(parse_span("2001:db8::/64"))
-    assert _code(_attempt({"src_ips": ["10.20.0.0/16"]})) == (422, "src_ip_too_broad")
+def test_api_has_no_size_limit_the_api_user_decides(monkeypatch):
+    # the live flow setting has nothing to say here, neither does a fixed /23. what the
+    # API user may see is set on the API user, and thats it
+    monkeypatch.setattr(settings, "filter_min_ipv4_prefix", 24)
+    monkeypatch.setattr(settings, "filter_min_ipv6_prefix", 72)
+    entry, _ = _create(all_ips=False, src_ips=["10.20.0.0/16", "2001:db8::/32"])
+    stream = _stream(entry, src_ips=["10.20.0.0/16", "2001:db8::/48"], groups=[
+        {"items": [{"field": "dst_ip", "value": "198.51.0.0/16"}]},
+    ])
+    assert stream.wants(_fw_row(src_ip="10.20.200.1", dst_ip="198.51.100.7"))
+    assert stream.wants(_fw_row(src_ip="2001:db8::1", dst_ip="198.51.0.1"))
+    assert not stream.wants(_fw_row(src_ip="10.20.200.1", dst_ip="203.0.113.7"))
 
 
-def test_running_api_streams_keep_the_fixed_limit(monkeypatch):
-    # a stricter live flow setting must not quietly drop a /23 the API already accepted,
+def test_api_user_scope_still_caps_wide_requests():
+    assert _code(_attempt({"src_ips": ["10.20.0.0/15"]}, all_ips=False, src_ips=["10.20.0.0/16"])) == (
+        403, "src_ip_not_allowed")
+
+
+def test_running_api_streams_ignore_the_live_flow_setting(monkeypatch):
+    # a stricter live flow setting must not quietly drop a filter the API already accepted,
     # that would make an AND group match more than asked for
     monkeypatch.setattr(settings, "filter_min_ipv4_prefix", 24)
-    group = FilterGroup(op=FilterOp.OR, items=[FilterSpec(field=FilterField.DST_IP, value="10.20.30.0/23")])
-    assert streams.LogStream.prefix_limits == (23, 64)
+    group = FilterGroup(op=FilterOp.OR, items=[FilterSpec(field=FilterField.DST_IP, value="10.0.0.0/8")])
     assert len(parser.compile_groups([group], streams.LogStream.prefix_limits)) == 1
     assert parser.compile_groups([group]) == []  # the live flow follows the setting

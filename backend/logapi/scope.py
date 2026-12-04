@@ -15,7 +15,7 @@ import ipaddress
 from bisect import bisect_right
 from functools import lru_cache
 
-from backend.ingest.parser import FIXED_PREFIXES, max_span, parse_ip_range
+from backend.ingest.parser import parse_ip_range
 
 # (IP version, first address, last address)
 Span = tuple[int, int, int]
@@ -34,13 +34,6 @@ def parse_span(value: str) -> Span | None:
     except ValueError:
         return None
     return net.version, int(net.network_address), int(net.broadcast_address)
-
-
-def too_broad(span: Span) -> bool:
-    """Bigger than /23 or /64? Fixed for the API on purpose, the live flow setting does
-    not apply here. Wider access is what `unfiltered` on the API user is for."""
-    version, lo, hi = span
-    return hi - lo + 1 > max_span(version, FIXED_PREFIXES)
 
 
 @lru_cache(maxsize=65536)

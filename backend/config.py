@@ -232,8 +232,8 @@ class Settings(BaseSettings):
     # Largest network an IP filter may cover in the live flow, given as the smallest
     # allowed prefix. /23 = 512 addresses. lower it and wider networks are allowed, but
     # every hit then gets fully parsed and buffered, which costs CPU for everyone and
-    # fills the buffer. thats what top talker is for. the log API ignores this one, it
-    # has its own fixed limit and `unfiltered` per API user.
+    # fills the buffer. thats what top talker is for. the log API ignores this one, there
+    # the API user decides.
     filter_min_ipv4_prefix: int = Field(default=23, ge=0, le=32)
     filter_min_ipv6_prefix: int = Field(default=64, ge=0, le=128)
 
