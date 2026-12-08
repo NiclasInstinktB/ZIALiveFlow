@@ -703,7 +703,8 @@
       "toptalk_fw_skip": "Top Talker: 除外する FW サービス",
       "toptalk_slots": "Top Talker: リストごとの枠数",
       "toptalk_max_sessions": "Top Talker: 最大セッション数",
-      "toptalk_idle_minutes": "Top Talker: アイドル停止（分）"
+      "toptalk_idle_minutes": "Top Talker: アイドル停止（分）",
+      "toptalk_processes": "Top Talker：専用プロセス（マルチコア）"
     }
   },
   "apiUsers": {
@@ -901,6 +902,7 @@
       "sessions": "セッション {{running}}/{{max}}",
       "fwSkipped_other": "Web プロキシへの FW 接続（{{services}}）は、内容がすでに Web フィードに含まれているため集計しません。非表示: {{value}} 件のログ（{{bytes}}）。「Top Talker: 除外する FW サービス」で設定できます。",
       "aggregated_other": "{{value}} 件の FW エントリーは集約パケットです（aggregate logging、約 15 分）。バイト数は 15 分間に分散され、送信元と宛先はパケット内の最後のセッションのものだけです。",
+      "overload": "<b>過負荷：</b>サーバーがこのセッションの集計に追いついていません。{{feed}} フィードの受信は直近 {{window}} 分のうち <b>{{dur}}</b> このセッションを待機しました。Live-Flow とログ API はその分遅れています。データは失われません。送信元を絞るか、同時セッション数を減らすと負荷が下がります。",
       "kpiTitle": "推定値: 開始前から続いていた FW セッションは、開始以降の分だけ按分で集計されます。FW はセッション終了時、Web は各リクエスト終了時にのみログを出します。そのため合計は実用的な近似値であり、回線上の実測値ではありません。",
       "kpiHead": "使用量は<b>推定値</b>",
       "kpiSelection": "、選択範囲",

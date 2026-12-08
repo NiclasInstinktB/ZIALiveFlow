@@ -703,7 +703,8 @@
       "toptalk_fw_skip": "Top Talker: FW services to skip",
       "toptalk_slots": "Top Talker: slots per list",
       "toptalk_max_sessions": "Top Talker: max. sessions",
-      "toptalk_idle_minutes": "Top Talker: idle stop (min)"
+      "toptalk_idle_minutes": "Top Talker: idle stop (min)",
+      "toptalk_processes": "Top Talker: own processes (multi-core)"
     }
   },
   "apiUsers": {
@@ -908,6 +909,7 @@
       "fwSkipped_other": "FW connections to the web proxy ({{services}}) are not counted, their content is already in the web feed: {{bytes}} in {{value}} logs hidden. Configurable under \"Top Talker: FW services to skip\".",
       "aggregated_one": "{{value}} FW entry is an aggregated packet (aggregate logging, ~15 min). Its bytes are spread over 15 minutes, source and destination are only those of the last session in the packet.",
       "aggregated_other": "{{value}} FW entries are aggregated packets (aggregate logging, ~15 min). Their bytes are spread over 15 minutes, source and destination are only those of the last session in the packet.",
+      "overload": "<b>Overload:</b> the server can no longer keep up counting this session. The {{feed}} feed intake waited <b>{{dur}}</b> for it in the last {{window}} min, the Live-Flow and the log API lag behind by that much. Nothing is lost. A narrower source or fewer concurrent sessions take the load off.",
       "kpiTitle": "Estimated: FW sessions that were already running before the start only count proportionally from the start. FW logs only at the end of a session, web at the end of each request. The totals are therefore a good approximation, not a measurement on the wire.",
       "kpiHead": "Usage <b>estimated</b>",
       "kpiSelection": ", selection",

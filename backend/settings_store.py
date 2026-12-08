@@ -175,6 +175,9 @@ SPECS: dict[str, Spec] = {
                                  hint="How many Top Talker sessions may collect at the same time."),
     "toptalk_idle_minutes": Spec("int", "live", lo=1, hi=240,
                                  hint="Collecting stops after this many minutes without activity in the browser."),
+    "toptalk_processes": Spec("bool", "live",
+                              hint="Every session counts in processes of its own (one per feed), so on separate "
+                                   "cores. Off = everything in the main process. Applies from the next session start."),
     # Sessions.
     "session_ttl_minutes": Spec("int", "live", lo=5, hi=10_080,
                                 hint="Maximum lifetime of a sign-in."),

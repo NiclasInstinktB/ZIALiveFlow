@@ -521,6 +521,14 @@ export interface TalkResult {
   // newest log time per feed (epoch seconds, null = none yet) and the server time next to it
   newest?: { web: number | null; fw: number | null };
   server_now?: number;
+  // only with worker processes and only on real overload: how long the feed intake waited
+  // for this session inside the window (5 min). null = the server keeps up
+  overload?: {
+    feed: "web" | "fw";
+    stall_seconds: number;
+    window_seconds: number;
+    stall_total: number;
+  } | null;
 }
 
 // an expanded row: its top 10, split by whatever was picked

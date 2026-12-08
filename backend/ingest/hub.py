@@ -23,6 +23,7 @@ from backend.ingest import parser
 from backend.ingest.buffer import RingBuffer
 from backend.ingest.models import FilterGroup, FilterOp, FilterSpec, FlowRecord
 from backend.logging_config import get_logger
+from backend.toptalk import workers as toptalk_workers
 
 log = get_logger("ingest.hub")
 
@@ -294,7 +295,7 @@ class Hub:
             "total_lines": self._total_lines,
             "other_lines": self._other_lines,
             "active_views": len(self._views),
-            "toptalkers": len(self._talkers),
+            "toptalkers": len(self._talkers) + len(toptalk_workers.active),
             # Total number of matches currently held across all active views.
             "buffered": sum(v.buffered for v in self._views),
         }

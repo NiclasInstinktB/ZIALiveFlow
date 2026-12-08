@@ -223,9 +223,7 @@ class Talker:
     def _refresh_limits(self) -> None:
         # dont read the settings per line, on bucket change and per query is plenty
         self._limit = int(settings.toptalk_slots * _PRUNE_AT)
-        self._skip = frozenset(
-            x.strip().lower() for x in settings.toptalk_fw_skip.split(",") if x.strip()
-        )
+        self._skip = fw_skip_set()
 
     # ── Hot path ──────────────────────────────────────────────────
     def offer(self, fields: list[str], feed: str, now: float) -> None:
@@ -436,12 +434,49 @@ class Talker:
         limit: int | None = None,
     ) -> dict:
         now = now if now is not None else time.time()
+        part = self.partial(group, where, feeds, include_blocked, now)
+        return finish_query([part], group, where, sort, limit)
+
+    def query_many(
+        self,
+        specs: list[tuple[list[tuple[str, str]], str]],
+        feeds: frozenset[str],
+        include_blocked: bool,
+        sort: str = "total",
+        limit: int = 7,
+        now: float | None = None,
+        limits: list[int] | None = None,
+    ) -> list[dict]:
+        now = now if now is not None else time.time()
+        part = self.partial_many(specs, feeds, include_blocked, now)
+        return finish_many([part], specs, sort, limit, limits)
+
+    # the routes await both, no matter if the talker lives in this process or in
+    # worker processes (workers.WorkerTalker)
+    async def aquery(self, *args, **kwargs) -> dict:
+        return self.query(*args, **kwargs)
+
+    async def aquery_many(self, *args, **kwargs) -> list[dict]:
+        return self.query_many(*args, **kwargs)
+
+    def overload(self) -> dict | None:
+        return None  # in process nothing brakes, it just eats CPU in the ingest loop
+
+    def partial(
+        self,
+        group: str,
+        where: list[tuple[str, str]],
+        feeds: frozenset[str],
+        include_blocked: bool,
+        now: float,
+    ) -> dict:
+        """What this talker contributes to a query, not ranked yet. Several of these
+        (one worker per feed) get merged by :func:`finish_query`. Ranking, top N and
+        "more" only happen after the merge, otherwise someone who sits just below the
+        cut in both feeds would go missing."""
         cov = self.coverage(now)
         if group not in DIMENSIONS:
             raise ValueError(f"Unknown grouping: {group}")
-        sort = sort if sort in SORTS else "total"
-        # expanded rows only fetch their top 10, otherwise the setting applies
-        limit = limit if limit is not None else settings.toptalk_display_rows
         conds = [(d, v) for d, v in where if d in DIMENSIONS]
 
         def wanted(feed: str, blocked: bool) -> bool:
@@ -513,62 +548,27 @@ class Talker:
                     if acc is None:
                         acc = groups[g] = [0, 0, 0, 0, 0]
                     _acc(acc, key[K_FEED], e)
-            if reference is not None:
-                shown = _sum(groups.values())
-                small = [max(0, reference[i] - shown[i]) for i in range(5)]
 
-        # what the shares and the total tiles refer to: at the top everything, when
-        # drilling down the selection (with several conditions all we have is "what the
-        # combos hold", no rest)
-        if not conds:
-            scope = totals
-        elif reference is not None:
-            scope = reference
-        else:
-            scope = _sum(groups.values())
-
-        key_fn = {
-            "down": lambda kv: kv[1][0],
-            "up": lambda kv: kv[1][1],
-            "logs": lambda kv: kv[1][2],
-        }.get(sort, lambda kv: kv[1][0] + kv[1][1])
-        ranked = sorted(groups.items(), key=key_fn, reverse=True)
-        top, more = ranked[:limit], ranked[limit:]
-        more_acc = _sum(a for _, a in more)
-
-        series = self._series_points(now, feeds)
         return {
-            "group": group,
-            "where": [[d, v] for d, v in conds],
-            "sort": sort,
-            "limit": limit,
-            "rows": [_row(k, a) for k, a in top],
-            "groups": len(groups),
-            # more entries that just dont fit into the displayed top N
-            "more": _row("", more_acc) if more else None,
-            # tiny traffic that isnt tracked on its own (pruned)
-            "small": _row("", small) if any(small) else None,
-            "totals": _row("", totals),
-            "scope": _row("", scope),
-            "reference": _row("", reference) if reference is not None else None,
-            "fw_skipped": _row("", fw_skipped) if fw_skipped[2] else None,
-            "fw_skip": sorted(self._skip),
+            "groups": groups,
+            # top level: whatever went into the rest while pruning. when drilling down
+            # finish_query works the rest out from the reference, after the merge
+            "small": small,
+            "reference": reference,
+            "totals": totals,
+            "fw_skipped": fw_skipped,
             "coverage": cov,
-            "series": [{"t": s, "down": d, "up": u} for s, d, u in series],
-            "series_seconds": SERIES_SECONDS,
+            "series": self._series_points(now, feeds),
+            "newest": dict(self.newest),
         }
 
-
-    def query_many(
+    def partial_many(
         self,
         specs: list[tuple[list[tuple[str, str]], str]],
         feeds: frozenset[str],
         include_blocked: bool,
-        sort: str = "total",
-        limit: int = 7,
-        now: float | None = None,
-        limits: list[int] | None = None,
-    ) -> list[dict]:
+        now: float,
+    ) -> list[dict[str, list[int]]]:
         """Many expanded nodes at once (management view): per node the path to it
         (``where``) and what to split it by. ONE pass over the combo list for all of
         them, pre-sorted by the first condition. Doing each node on its own would mean
@@ -576,10 +576,9 @@ class Talker:
 
         No rest against a reference like in query(): the share the combos dont hold is
         worked out by the client from the parent's value ("Other").
+        Not ranked, :func:`finish_many` turns it into the cards.
         """
-        now = now if now is not None else time.time()
         self.coverage(now)
-        sort = sort if sort in SORTS else "total"
         domain_cache: dict[str, str] = {}
 
         def value(key: tuple, dim: str) -> str:
@@ -619,26 +618,7 @@ class Talker:
                         if acc is None:
                             acc = accs[i][g] = [0, 0, 0, 0, 0]
                         _acc(acc, key[K_FEED], e)
-
-        key_fn = {
-            "down": lambda kv: kv[1][0],
-            "up": lambda kv: kv[1][1],
-            "logs": lambda kv: kv[1][2],
-        }.get(sort, lambda kv: kv[1][0] + kv[1][1])
-        out = []
-        for i, ((where, group), groups) in enumerate(zip(specs, accs)):
-            ranked = sorted(groups.items(), key=key_fn, reverse=True)
-            # every card can have its own top N, otherwise limit applies
-            n = limits[i] if limits and i < len(limits) and limits[i] else limit
-            top, more = ranked[:n], ranked[n:]
-            out.append({
-                "where": [[d, v] for d, v in where],
-                "group": group,
-                "rows": [_row(k, a) for k, a in top],
-                "more": _row("", _sum(a for _, a in more)) if more else None,
-                "groups": len(groups),
-            })
-        return out
+        return accs
 
     def _series_points(self, now: float, feeds: frozenset[str]) -> list[tuple[int, int, int]]:
         """Points plus the running rate from the deltas, per 10 s, within the window.
@@ -675,6 +655,153 @@ class Talker:
             out.append((slot, max(0, round(down)), max(0, round(up))))
             slot += SERIES_SECONDS
         return out
+
+
+def _sort_key(sort: str):
+    return {
+        "down": lambda kv: kv[1][0],
+        "up": lambda kv: kv[1][1],
+        "logs": lambda kv: kv[1][2],
+    }.get(sort, lambda kv: kv[1][0] + kv[1][1])
+
+
+def _merge_groups(dicts: list[dict[str, list[int]]]) -> dict[str, list[int]]:
+    if len(dicts) == 1:
+        return dicts[0]
+    # biggest one is the base, the others get added in. the lists come fresh out of
+    # pickle or partial(), so changing them in place is fine
+    dicts = sorted(dicts, key=len, reverse=True)
+    out = dicts[0]
+    for d in dicts[1:]:
+        for k, a in d.items():
+            have = out.get(k)
+            if have is None:
+                out[k] = a
+            else:
+                for i in range(5):
+                    have[i] += a[i]
+    return out
+
+
+def _merge_coverage(covs: list[dict]) -> dict:
+    out = dict(covs[0])
+    for c in covs[1:]:
+        out["seconds"] = max(out["seconds"], c["seconds"])
+        for k in ("seen", "pruned_entries", "aggregated_logs", "prorated_logs"):
+            out[k] += c[k]
+    return out
+
+
+def _merge_series(parts: list[list[tuple[int, int, int]]]) -> list[tuple[int, int, int]]:
+    if len(parts) == 1:
+        return parts[0]
+    # all of them ran with the same "now", so they end in the same slot. put together
+    # thats one stretch again without a gap
+    acc: dict[int, list[int]] = {}
+    for p in parts:
+        for slot, down, up in p:
+            a = acc.get(slot)
+            if a is None:
+                acc[slot] = [down, up]
+            else:
+                a[0] += down
+                a[1] += up
+    return [(s, a[0], a[1]) for s, a in sorted(acc.items())]
+
+
+def finish_query(
+    parts: list[dict],
+    group: str,
+    where: list[tuple[str, str]],
+    sort: str = "total",
+    limit: int | None = None,
+) -> dict:
+    """Build the answer for the UI from partial results (one per talker or worker,
+    see :meth:`Talker.partial`)."""
+    if group not in DIMENSIONS:
+        raise ValueError(f"Unknown grouping: {group}")
+    sort = sort if sort in SORTS else "total"
+    # expanded rows only fetch their top 10, otherwise the setting applies
+    limit = limit if limit is not None else settings.toptalk_display_rows
+    conds = [(d, v) for d, v in where if d in DIMENSIONS]
+
+    groups = _merge_groups([p["groups"] for p in parts])
+    totals = _sum(p["totals"] for p in parts)
+    fw_skipped = _sum(p["fw_skipped"] for p in parts)
+    refs = [p["reference"] for p in parts if p["reference"] is not None]
+    reference = _sum(refs) if refs else None
+    if reference is not None:
+        shown = _sum(groups.values())
+        small = [max(0, reference[i] - shown[i]) for i in range(5)]
+    else:
+        small = _sum(p["small"] for p in parts)
+
+    # what the shares and the total tiles refer to: at the top everything, when
+    # drilling down the selection (with several conditions all we have is "what the
+    # combos hold", no rest)
+    if not conds:
+        scope = totals
+    elif reference is not None:
+        scope = reference
+    else:
+        scope = _sum(groups.values())
+
+    ranked = sorted(groups.items(), key=_sort_key(sort), reverse=True)
+    top, more = ranked[:limit], ranked[limit:]
+    more_acc = _sum(a for _, a in more)
+
+    series = _merge_series([p["series"] for p in parts])
+    return {
+        "group": group,
+        "where": [[d, v] for d, v in conds],
+        "sort": sort,
+        "limit": limit,
+        "rows": [_row(k, a) for k, a in top],
+        "groups": len(groups),
+        # more entries that just dont fit into the displayed top N
+        "more": _row("", more_acc) if more else None,
+        # tiny traffic that isnt tracked on its own (pruned)
+        "small": _row("", small) if any(small) else None,
+        "totals": _row("", totals),
+        "scope": _row("", scope),
+        "reference": _row("", reference) if reference is not None else None,
+        "fw_skipped": _row("", fw_skipped) if fw_skipped[2] else None,
+        "fw_skip": sorted(fw_skip_set()),
+        "coverage": _merge_coverage([p["coverage"] for p in parts]),
+        "series": [{"t": s, "down": d, "up": u} for s, d, u in series],
+        "series_seconds": SERIES_SECONDS,
+    }
+
+
+def finish_many(
+    parts: list[list[dict[str, list[int]]]],
+    specs: list[tuple[list[tuple[str, str]], str]],
+    sort: str = "total",
+    limit: int = 7,
+    limits: list[int] | None = None,
+) -> list[dict]:
+    """Counterpart to :meth:`Talker.partial_many`: merge per node, rank, top N."""
+    sort = sort if sort in SORTS else "total"
+    key_fn = _sort_key(sort)
+    out = []
+    for i, (where, group) in enumerate(specs):
+        groups = _merge_groups([p[i] for p in parts])
+        ranked = sorted(groups.items(), key=key_fn, reverse=True)
+        # every card can have its own top N, otherwise limit applies
+        n = limits[i] if limits and i < len(limits) and limits[i] else limit
+        top, more = ranked[:n], ranked[n:]
+        out.append({
+            "where": [[d, v] for d, v in where],
+            "group": group,
+            "rows": [_row(k, a) for k, a in top],
+            "more": _row("", _sum(a for _, a in more)) if more else None,
+            "groups": len(groups),
+        })
+    return out
+
+
+def fw_skip_set() -> frozenset[str]:
+    return frozenset(x.strip().lower() for x in settings.toptalk_fw_skip.split(",") if x.strip())
 
 
 def _acc(acc: list[int], feed: str, e: list[int]) -> None:

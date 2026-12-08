@@ -43,6 +43,7 @@ from backend.logging_config import get_logger
 from backend.toptalk import sessions
 from backend.toptalk.aggregator import DIMENSIONS, SORTS
 from backend.toptalk.source import SourceError, compile_source
+from backend.toptalk.workers import WorkerError
 
 router = APIRouter(prefix="/api/toptalk", tags=["toptalk"])
 log = get_logger("api.toptalk")
@@ -188,36 +189,42 @@ async def ws_toptalk(websocket: WebSocket) -> None:
         talker = session.talker if session else None
         if talker is None:
             return
+        # worker queries are async. if a worker died, talker.failed is set and the next
+        # tick reports "stopped (error)" (sessions.check_idle)
         try:
-            res = talker.query(
+            res = await talker.aquery(
                 query["group"], query["where"], query["feeds"], query["blocked"], query["sort"], limit=query["limit"],
             )
         except ValueError as exc:
             await send({"type": "error", "code": "query", "message": str(exc)})
+            return
+        except WorkerError:
             return
         await send({
             "type": "result", "running": session.running, **res,
             # newest log per feed plus server time, the browser works out the lag from that
             "newest": {f: talker.newest[f] or None for f in ("web", "fw")},
             "server_now": time.time(),
+            # only with workers and only on real overload, None = server keeps up
+            "overload": talker.overload(),
         })
         if detail is not None:
             # the open row split by detail_group, same feeds/blocked choice as the table
             try:
-                d = talker.query(
+                d = await talker.aquery(
                     detail_group, [*query["where"], (query["group"], detail)], query["feeds"], query["blocked"],
                     query["sort"], limit=_DETAIL_ROWS,
                 )
-            except ValueError:
+            except (ValueError, WorkerError):
                 return
             await send({"type": "detail", "value": detail, **d})
         if nodes:
             try:
-                parts = talker.query_many(
+                parts = await talker.aquery_many(
                     [(n["where"], n["group"]) for n in nodes], query["feeds"], query["blocked"],
                     query["sort"], limit=node_rows, limits=[n["limit"] or node_rows for n in nodes],
                 )
-            except ValueError:
+            except (ValueError, WorkerError):
                 return
             await send({
                 "type": "expanded",
@@ -300,7 +307,10 @@ async def ws_toptalk(websocket: WebSocket) -> None:
                     await error("source", str(exc))
                     continue
                 try:
-                    session.start(source)
+                    session.check_slot()
+                    # starting workers takes a moment (a fresh python process per feed)
+                    talker = await sessions.new_talker(source)
+                    session.start(source, talker)
                 except sessions.Busy:
                     await error(
                         "busy",

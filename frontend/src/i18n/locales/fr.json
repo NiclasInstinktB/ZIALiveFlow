@@ -709,7 +709,8 @@
       "toptalk_fw_skip": "Top Talker : services FW à ignorer",
       "toptalk_slots": "Top Talker : places par liste",
       "toptalk_max_sessions": "Top Talker : sessions max.",
-      "toptalk_idle_minutes": "Top Talker : arrêt après inactivité (min)"
+      "toptalk_idle_minutes": "Top Talker : arrêt après inactivité (min)",
+      "toptalk_processes": "Top Talker : processus dédiés (multicœur)"
     }
   },
   "apiUsers": {
@@ -921,6 +922,7 @@
       "aggregated_one": "{{value}} entrée FW est un paquet agrégé (aggregate logging, ~15 min). Ses octets sont répartis sur 15 minutes, la source et la destination sont uniquement celles de la dernière session du paquet.",
       "aggregated_many": "{{value}} entrées FW sont des paquets agrégés (aggregate logging, ~15 min). Leurs octets sont répartis sur 15 minutes, la source et la destination sont uniquement celles de la dernière session du paquet.",
       "aggregated_other": "{{value}} entrées FW sont des paquets agrégés (aggregate logging, ~15 min). Leurs octets sont répartis sur 15 minutes, la source et la destination sont uniquement celles de la dernière session du paquet.",
+      "overload": "<b>Surcharge :</b> le serveur n'arrive plus à suivre le comptage de cette session. La réception du flux {{feed}} l'a attendue <b>{{dur}}</b> au cours des {{window}} dernières min, le Live-Flow et l'API de logs ont autant de retard. Rien n'est perdu. Une source plus restreinte ou moins de sessions simultanées allègent la charge.",
       "kpiTitle": "Estimation : les sessions FW déjà en cours avant le démarrage ne comptent qu'au prorata à partir du démarrage. Le FW ne journalise qu'à la fin d'une session, le Web à la fin de chaque requête. Les totaux sont donc une bonne approximation, pas une mesure sur le câble.",
       "kpiHead": "Consommation <b>estimée</b>",
       "kpiSelection": ", sélection",

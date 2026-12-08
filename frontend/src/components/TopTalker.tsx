@@ -841,6 +841,19 @@ export function TopTalker() {
           </>
         )}
       </div>
+      {result?.overload && (
+        <div className="note-box obf-hint small">
+          <Trans
+            i18nKey="toptalk.admin.overload"
+            values={{
+              feed: result.overload.feed === "fw" ? "FW" : "Web",
+              dur: fmtDur(result.overload.stall_seconds),
+              window: nf.format(Math.round(result.overload.window_seconds / 60)),
+            }}
+            components={{ b: <b /> }}
+          />
+        </div>
+      )}
       {result?.fw_skipped && query.feeds.includes("fw") && (
         <div className="note-box tt-hint small">
           {t("toptalk.admin.fwSkipped", {

@@ -703,7 +703,8 @@
       "toptalk_fw_skip": "Top Talker: FW-services overslaan",
       "toptalk_slots": "Top Talker: plaatsen per lijst",
       "toptalk_max_sessions": "Top Talker: max. sessies",
-      "toptalk_idle_minutes": "Top Talker: stop bij inactiviteit (min)"
+      "toptalk_idle_minutes": "Top Talker: stop bij inactiviteit (min)",
+      "toptalk_processes": "Top Talker: eigen processen (multicore)"
     }
   },
   "apiUsers": {
@@ -908,6 +909,7 @@
       "fwSkipped_other": "FW-verbindingen naar de webproxy ({{services}}) tellen niet mee, hun inhoud staat al in de web-feed: {{bytes}} in {{value}} logs verborgen. Instelbaar onder \"Top Talker: FW-services overslaan\".",
       "aggregated_one": "{{value}} FW-item is een samengevoegd pakket (aggregate logging, ~15 min). De bytes ervan zijn over 15 minuten verdeeld, bron en doel zijn alleen die van de laatste sessie in het pakket.",
       "aggregated_other": "{{value}} FW-items zijn samengevoegde pakketten (aggregate logging, ~15 min). De bytes ervan zijn over 15 minuten verdeeld, bron en doel zijn alleen die van de laatste sessie in het pakket.",
+      "overload": "<b>Overbelasting:</b> de server kan het tellen voor deze sessie niet meer bijhouden. De ontvangst van de {{feed}}-feed heeft de afgelopen {{window}} min <b>{{dur}}</b> op deze sessie gewacht, de live flow en de log-API lopen zoveel achter. Er gaat niets verloren. Een smallere bron of minder gelijktijdige sessies verlichten de last.",
       "kpiTitle": "Geschat: FW-sessies die al voor de start liepen, tellen pas vanaf de start naar verhouding mee. De FW logt pas aan het einde van een sessie, web aan het einde van elk request. De totalen zijn daarom een goede benadering, geen meting op de kabel.",
       "kpiHead": "Verbruik <b>geschat</b>",
       "kpiSelection": ", selectie",

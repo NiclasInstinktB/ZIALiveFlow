@@ -703,7 +703,8 @@
       "toptalk_fw_skip": "Top Talker：跳过的 FW 服务",
       "toptalk_slots": "Top Talker：每个列表的条目位数",
       "toptalk_max_sessions": "Top Talker：最大会话数",
-      "toptalk_idle_minutes": "Top Talker：空闲停止（分钟）"
+      "toptalk_idle_minutes": "Top Talker：空闲停止（分钟）",
+      "toptalk_processes": "Top Talker：独立进程（多核）"
     }
   },
   "apiUsers": {
@@ -901,6 +902,7 @@
       "sessions": "会话 {{running}}/{{max}}",
       "fwSkipped_other": "到 Web 代理的 FW 连接（{{services}}）不计入，其内容已包含在 Web feed 中：已隐藏 {{value}} 条日志，共 {{bytes}}。可在“Top Talker：跳过的 FW 服务”中设置。",
       "aggregated_other": "{{value}} 条 FW 记录是聚合包（aggregate logging，约 15 分钟）。其字节数被分摊到 15 分钟内，源和目标仅为包中最后一个会话的源和目标。",
+      "overload": "<b>过载：</b>服务器已跟不上本会话的统计。{{feed}} 数据源的接收在最近 {{window}} 分钟内等待了本会话 <b>{{dur}}</b>，Live-Flow 和日志 API 也随之延迟。数据不会丢失。缩小来源范围或减少同时运行的会话可以减轻负载。",
       "kpiTitle": "估算值：启动前已在运行的 FW 会话只按比例计入启动之后的部分。FW 在会话结束时才记录日志，Web 在每个请求结束时记录。因此合计是较好的近似值，而不是线路上的实测值。",
       "kpiHead": "用量为<b>估算值</b>",
       "kpiSelection": "，所选范围",

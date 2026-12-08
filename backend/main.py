@@ -31,6 +31,7 @@ from backend.api import (
 from backend.auth.store import get_admin_store
 from backend.config import PROJECT_ROOT, settings
 from backend.ingest.tcp_server import start_ingest, stop_ingest
+from backend.toptalk import workers as toptalk_workers
 from backend.ingest.timestamps import zone_label
 from backend.logapi.streams import install_shutdown_hook
 from backend.logging_config import get_logger, setup_logging
@@ -131,6 +132,8 @@ async def lifespan(app: FastAPI):
 
     remove_shutdown_hook()
     await stop_ingest()
+    # kill the top talker workers too, otherwise they only notice at their stdin closing
+    await toptalk_workers.close_all()
     log.info("app.shutdown")
 
 

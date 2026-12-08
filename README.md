@@ -324,6 +324,15 @@ How it counts:
 - At most `toptalk_max_sessions` sessions collect at the same time. A session stops after
   `toptalk_idle_minutes` without activity in the browser, and when its tab is closed or
   left for more than a minute. A reload within that minute keeps it running.
+- Every session counts in processes of its own, one per feed (web, firewall), so several
+  sessions run on several cores. The main process only reads the feeds and passes the
+  lines on. Plan on about 50 MB of RAM per worker on top of the totals.
+- If a worker falls behind by more than 64 MB, the feed intake waits for it. Nothing is
+  lost, but the live flow and the log API lag behind for that time. Short waits, for
+  example when NSS catches up after a reconnect, are normal. Only when a feed waited more
+  than 2 minutes within 5 minutes does Top Talker show an overload note, and the log gets
+  `toptalk.worker_overload`. `toptalk_processes` switches the workers off, then
+  everything counts in the main process like before.
 
 ![Export](docs/img/toptalk-export.png)
 

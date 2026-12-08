@@ -18,6 +18,7 @@ import time
 from backend.config import settings
 from backend.ingest.hub import get_hub
 from backend.logging_config import get_logger
+from backend.toptalk import workers as toptalk_workers
 
 log = get_logger("ingest.tcp")
 
@@ -170,6 +171,10 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
                     handle(fields)
                 except Exception:  # noqa: BLE001 - one broken line must never kill the feed
                     log.warning("ingest.parse_error", feed=feed)
+            if toptalk_workers.active and lines:
+                # top talker in its own processes: the whole block goes over in one piece,
+                # counting happens there. only waits when a worker is too far behind
+                await toptalk_workers.forward(feed, b"\n".join(lines))
     except (ConnectionResetError, asyncio.IncompleteReadError):
         pass
     finally:

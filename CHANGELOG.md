@@ -3,6 +3,17 @@
 Newest version first. Versions are tagged `vX.Y.Z`, the middle number goes up for
 features, the last one for fixes in between.
 
+## v0.53.0
+
+Top Talker runs on several cores.
+
+- Every Top Talker session counts in processes of its own, one per feed (web, firewall). The main process only reads the feeds and passes the lines on. Before, a single /0 session could keep one core busy on its own.
+- If a worker falls behind by more than 64 MB, the feed intake waits for it. Nothing is lost, the live flow and the log API lag behind meanwhile.
+- Top Talker shows an overload note only when a feed waited more than 2 minutes within 5 minutes, and logs `toptalk.worker_overload`. Short waits while NSS catches up stay quiet.
+- Each feed now has its own `toptalk_slots`, so more entries are kept individually. Uses a bit more RAM.
+- New setting `toptalk_processes` (on by default). Off counts everything in the main process like before. Applies from the next session start.
+- New strings in all nine languages.
+
 ## v0.52.0
 
 Top Talker, a log detail window and a light theme. The idea for Top Talker came from CyberPaschk (#2, #3).

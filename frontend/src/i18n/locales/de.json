@@ -703,7 +703,8 @@
       "toptalk_fw_skip": "Top Talker: FW-Dienste überspringen",
       "toptalk_slots": "Top Talker: Plätze je Liste",
       "toptalk_max_sessions": "Top Talker: max. Sitzungen",
-      "toptalk_idle_minutes": "Top Talker: Leerlauf-Stopp (Min.)"
+      "toptalk_idle_minutes": "Top Talker: Leerlauf-Stopp (Min.)",
+      "toptalk_processes": "Top Talker: eigene Prozesse (Mehrkern)"
     }
   },
   "apiUsers": {
@@ -908,6 +909,7 @@
       "fwSkipped_other": "FW-Verbindungen zum Web-Proxy ({{services}}) zählen nicht mit, ihr Inhalt steht im Web-Feed: {{bytes}} in {{value}} Logs ausgeblendet. Einstellbar unter „Top Talker: FW-Dienste überspringen“.",
       "aggregated_one": "{{value}} FW-Eintrag ist ein zusammengefasstes Paket (Aggregate-Logging, ~15 min). Seine Bytes sind über 15 Minuten verteilt, Quelle und Ziel sind nur die der letzten Session im Paket.",
       "aggregated_other": "{{value}} FW-Einträge sind zusammengefasste Pakete (Aggregate-Logging, ~15 min). Deren Bytes sind über 15 Minuten verteilt, Quelle und Ziel sind nur die der letzten Session im Paket.",
+      "overload": "<b>Überlast:</b> Der Server kommt mit dem Zählen dieser Sitzung nicht mehr hinterher. Der Empfang des {{feed}}-Feeds hat in den letzten {{window}} min <b>{{dur}}</b> auf sie gewartet, Live-Flow und Log-API hängen so weit hinterher. Verloren geht nichts. Eine engere Quelle oder weniger gleichzeitige Sitzungen entlasten.",
       "kpiTitle": "Geschätzt: FW-Sessions, die schon vor dem Start liefen, zählen nur anteilig ab Start. FW loggt erst am Session-Ende, Web am Ende jedes Requests. Die Summen sind deshalb eine gute Näherung, keine Messung am Kabel.",
       "kpiHead": "Verbrauch <b>geschätzt</b>",
       "kpiSelection": ", Auswahl",

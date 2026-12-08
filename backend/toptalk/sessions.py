@@ -10,8 +10,9 @@ It only collects while someone is around:
     ``toptalk_idle_minutes`` it stops. The data stays until the tab closes or a new
     start happens, nothing new gets added.
   * At most ``toptalk_max_sessions`` collect at the same time. A /0 session costs CPU
-    for every single feed line, and that in the same loop that also serves everybody
-    else's live flow.
+    for every single feed line. With ``toptalk_processes`` every session counts in
+    worker processes of its own (workers.py) instead of the same loop that also serves
+    everybody else's live flow.
 """
 from __future__ import annotations
 
@@ -22,7 +23,9 @@ import time
 from backend.config import settings
 from backend.ingest.hub import get_hub
 from backend.logging_config import get_logger
+from backend.toptalk import workers
 from backend.toptalk.aggregator import Talker
+from backend.toptalk.workers import WorkerTalker
 
 log = get_logger("toptalk.sessions")
 
@@ -55,31 +58,77 @@ class TalkSession:
     def touch(self) -> None:
         self.last_active = time.time()
 
-    def start(self, source) -> None:
-        """Start over, the old sums are gone afterwards."""
-        hub = get_hub()
-        if self.talker is not None:
-            hub.unregister_talker(self.talker)
+    def check_slot(self) -> None:
+        """Busy when all slots are collecting already. Ask before starting workers,
+        those arent free either."""
+        # running_count doesnt count us if we arent running right now
         if not self.running and running_count() >= settings.toptalk_max_sessions:
-            # running_count doesnt count us if we arent running right now
             raise Busy()
-        self.talker = Talker(source)
+
+    def start(self, source, talker=None) -> None:
+        """Start over, the old sums are gone afterwards. ``talker`` comes from
+        :func:`new_talker` (maybe with workers), without one it counts in process."""
+        if self.talker is not None:
+            _unfeed(self.talker)
+        try:
+            self.check_slot()
+        except Busy:
+            if talker is not None:
+                _close(talker)
+            raise
+        if self.talker is not None and self.talker is not talker:
+            _close(self.talker)
+        self.talker = talker if talker is not None else Talker(source)
         self.stopped_reason = ""
         self.touch()
-        hub.register_talker(self.talker)
+        _feed(self.talker)
 
     def halt(self, reason: str) -> None:
         """Stop, the sums stay around to look at."""
         if self.talker is not None:
-            get_hub().unregister_talker(self.talker)
+            _unfeed(self.talker)
         if self.talker is not None and not self.stopped_reason:
             self.stopped_reason = reason
 
     def discard(self) -> None:
         if self.talker is not None:
-            get_hub().unregister_talker(self.talker)
+            _unfeed(self.talker)
+            _close(self.talker)
         self.talker = None
         self.stopped_reason = ""
+
+
+def _feed(talker) -> None:
+    """Lines to the talker: in process through the hub, otherwise through the workers."""
+    if isinstance(talker, WorkerTalker):
+        workers.active.add(talker)
+    else:
+        get_hub().register_talker(talker)
+
+
+def _unfeed(talker) -> None:
+    if isinstance(talker, WorkerTalker):
+        workers.active.discard(talker)
+    else:
+        get_hub().unregister_talker(talker)
+
+
+def _close(talker) -> None:
+    if isinstance(talker, WorkerTalker):
+        talker.close()
+
+
+async def new_talker(source):
+    """With workers when switched on (``toptalk_processes``), otherwise in process like
+    before. If the workers wont start, it counts in process too, just on one core."""
+    if settings.toptalk_processes and settings.ingest_enabled:
+        feeds = [f for f, port in (("web", settings.ingest_web_port), ("fw", settings.ingest_fw_port)) if port > 0]
+        if feeds:
+            try:
+                return await WorkerTalker.spawn(source, feeds)
+            except (OSError, NotImplementedError) as exc:
+                log.warning("toptalk.workers_unavailable", error=str(exc), hint="Counting in the main process.")
+    return Talker(source)
 
 
 _sessions: dict[str, TalkSession] = {}

@@ -34,7 +34,10 @@ def fw(**values: str) -> list[str]:
 
 
 @pytest.fixture(autouse=True)
-def _clean_sessions():
+def _clean_sessions(monkeypatch):
+    # most tests feed the hub directly, that only works in process. the workers have
+    # their own tests at the bottom
+    monkeypatch.setattr(settings, "toptalk_processes", False)
     sessions.reset_all()
     yield
     sessions.reset_all()
@@ -731,3 +734,235 @@ def test_ws_losing_cleartext_closes_everything_with_users(tmp_path, monkeypatch)
     assert not res["timed_out"] and "error" not in res, res
     assert res["before"] == ["u", "d"]
     assert res["after"] == ["d"]
+
+
+# ── Worker processes (several cores) ──────────────────────────────
+def _line(row: list[str]) -> bytes:
+    return "\t".join(row).encode()
+
+
+_WEB_ROWS = [("10.0.0.1", "a.example.com", "900"), ("10.0.0.1", "b.example.com", "100"),
+             ("10.0.0.2", "a.example.com", "50"), ("10.0.0.3", "c.example.org", "7")]
+_FW_ROWS = [("10.0.0.2", "198.51.100.9", "4000"), ("10.0.0.3", "198.51.100.7", "3")]
+
+
+def _web_rows() -> list[list[str]]:
+    return [web(src_ip=s, host=h, bytes_rx=b, user="u@example.com") for s, h, b in _WEB_ROWS]
+
+
+def _fw_rows() -> list[list[str]]:
+    return [fw(src_ip=s, server_ip=d, bytes_rx=b, nwservice="SMB") for s, d, b in _FW_ROWS]
+
+
+def _same(a: dict, b: dict) -> None:
+    for k in ("rows", "more", "small", "totals", "scope", "reference", "fw_skipped", "groups"):
+        assert a[k] == b[k], k
+
+
+def test_partials_merge_to_the_same_answer_as_one_talker():
+    # web and fw counted apart (like the workers do) has to give the same answer
+    from backend.toptalk.aggregator import finish_many, finish_query
+
+    one, w, f = _talker(), _talker(), _talker()
+    for row in _web_rows():
+        one.offer(row, "web", T0 + 1)
+        w.offer(row, "web", T0 + 1)
+    for row in _fw_rows():
+        one.offer(row, "fw", T0 + 1)
+        f.offer(row, "fw", T0 + 1)
+    feeds = frozenset({"web", "fw"})
+    for group, where in [("src_ip", []), ("dest", [("src_ip", "10.0.0.2")]), ("domain", []),
+                         ("src_ip", [("domain", "example.com"), ("dest", "a.example.com")])]:
+        want = one.query(group, where, feeds, True, now=T0 + 2, limit=2)
+        got = finish_query([w.partial(group, where, feeds, True, T0 + 2), f.partial(group, where, feeds, True, T0 + 2)],
+                           group, where, "total", 2)
+        _same(got, want)
+        assert got["series"] == want["series"]
+        assert got["coverage"]["seen"] == want["coverage"]["seen"] == 6
+    specs = [([("src_ip", "10.0.0.2")], "dest"), ([("src_ip", "10.0.0.3")], "dest")]
+    want_many = one.query_many(specs, feeds, True, now=T0 + 2)
+    got_many = finish_many([w.partial_many(specs, feeds, True, T0 + 2), f.partial_many(specs, feeds, True, T0 + 2)], specs)
+    assert got_many == want_many
+
+
+def test_workers_count_the_same_as_in_process():
+    from backend.toptalk.workers import WorkerTalker
+
+    feeds = frozenset({"web", "fw"})
+    src = compile_source("src_ip", ["0.0.0.0/0"])
+
+    async def scenario():
+        wt = await WorkerTalker.spawn(src, ["web", "fw"])
+        try:
+            await wt.forward("web", b"\n".join(_line(r) for r in _web_rows()))
+            await wt.forward("fw", b"\n".join(_line(r) for r in _fw_rows()))
+            top = await wt.aquery("src_ip", [], feeds, True)
+            drill = await wt.aquery("dest", [("src_ip", "10.0.0.2")], feeds, True)
+            many = await wt.aquery_many([([("src_ip", "10.0.0.1")], "dest")], feeds, True)
+            with pytest.raises(ValueError):
+                await wt.aquery("nonsense", [], feeds, True)
+            # the workers survive a bad query
+            again = await wt.aquery("src_ip", [], feeds, True)
+            return top, drill, many, again, wt.overload(), wt.failed
+        finally:
+            await wt.aclose()
+
+    top, drill, many, again, overload, failed = asyncio.run(scenario())
+    ref = Talker(src)
+    for row in _web_rows():
+        ref.offer(row, "web", ref.started_at + 1)
+    for row in _fw_rows():
+        ref.offer(row, "fw", ref.started_at + 1)
+    _same(top, ref.query("src_ip", [], feeds, True))
+    _same(drill, ref.query("dest", [("src_ip", "10.0.0.2")], feeds, True))
+    assert [(r["key"], r["down"]) for r in many[0]["rows"]] == [("a.example.com", 900), ("b.example.com", 100)]
+    assert top["coverage"]["seen"] == 6 and again["rows"] == top["rows"]
+    assert overload is None and failed is False
+
+
+def test_a_dead_worker_marks_the_session_failed():
+    from backend.toptalk.workers import WorkerError, WorkerTalker, active
+
+    async def scenario():
+        wt = await WorkerTalker.spawn(compile_source("src_ip", ["0.0.0.0/0"]), ["web", "fw"])
+        active.add(wt)
+        wt._procs["fw"].kill()
+        for _ in range(200):
+            if wt.failed:
+                break
+            await asyncio.sleep(0.05)
+        try:
+            await wt.aquery("src_ip", [], frozenset({"web"}), True)
+            raised = False
+        except WorkerError:
+            raised = True
+        await wt.aclose()
+        return wt.failed, raised, wt in active, wt._procs["web"].returncode is not None
+
+    failed, raised, still_active, web_gone = asyncio.run(scenario())
+    assert failed and raised and not still_active
+    assert web_gone  # the other worker gets killed too, no orphans
+
+
+def test_overload_brakes_the_ingest_and_says_so(monkeypatch):
+    from backend.toptalk import workers
+
+    # every block is "too much", so each one waits for the worker once. and a tiny
+    # bit of waiting already counts as overload, nobody wants to sit through 2 real minutes here
+    monkeypatch.setattr(workers, "_HIGH_WATER", 1)
+    monkeypatch.setattr(workers, "_OVERLOAD_AFTER", 0.0)
+
+    async def scenario():
+        wt = await workers.WorkerTalker.spawn(compile_source("src_ip", ["0.0.0.0/0"]), ["web"])
+        try:
+            block = b"\n".join(_line(r) for r in _web_rows() * 200)
+            for _ in range(5):
+                await wt.forward("web", block)
+            res = await wt.aquery("src_ip", [], frozenset({"web"}), True)
+            return res, wt.overload()
+        finally:
+            await wt.aclose()
+
+    res, overload = asyncio.run(scenario())
+    # braked, but nothing lost
+    assert res["totals"]["logs"] == 5 * 200 * len(_WEB_ROWS)
+    assert overload is not None and overload["feed"] == "web" and overload["window_seconds"] == 300
+
+
+def test_sessions_use_workers_when_switched_on(monkeypatch):
+    from backend.toptalk import workers
+
+    monkeypatch.setattr(settings, "toptalk_processes", True)
+    monkeypatch.setattr(settings, "ingest_enabled", True)
+    monkeypatch.setattr(settings, "ingest_web_port", 5140)
+    monkeypatch.setattr(settings, "ingest_fw_port", 0)  # no port, no worker
+
+    async def scenario():
+        s = sessions.attach("tab-wwwwwwww", "alice")
+        src = compile_source("src_ip", ["0.0.0.0/0"])
+        s.check_slot()
+        s.start(src, await sessions.new_talker(src))
+        t = s.talker
+        fed = t in workers.active and t not in get_hub()._talkers
+        procs = sorted(t._procs)
+        await workers.forward("web", b"\n".join(_line(r) for r in _web_rows()))
+        res = await t.aquery("src_ip", [], frozenset({"web", "fw"}), True)
+        s.halt("user")
+        halted = t not in workers.active and not t._closed
+        s.discard()
+        await t.aclose()
+        return fed, procs, res, halted, t._closed
+
+    fed, procs, res, halted, closed = asyncio.run(scenario())
+    assert fed and procs == ["web"]
+    assert res["totals"]["logs"] == len(_WEB_ROWS)
+    assert halted  # stopped: no more lines, the sums stay
+    assert closed  # discarded: workers gone
+
+
+def test_ws_with_workers(tmp_path, monkeypatch):
+    from backend.toptalk import workers
+
+    c = _client(tmp_path, monkeypatch, ALL_PERMISSIONS)
+    monkeypatch.setattr(settings, "toptalk_processes", True)
+    monkeypatch.setattr(settings, "ingest_enabled", True)
+    monkeypatch.setattr(settings, "ingest_web_port", 5140)
+    monkeypatch.setattr(settings, "ingest_fw_port", 5141)
+
+    def talk(out):
+        with c.websocket_connect("/api/toptalk/ws") as ws:
+            ws.send_json({"type": "hello", "sid": "tab-ws-worker1"})
+            _until(ws, "state")
+            ws.send_json({"type": "start", "mode": "src_ip", "values": ["0.0.0.0/0"]})
+            out["started"] = _until(ws, "state")
+            out["kind"] = type(next(iter(workers.active))).__name__
+            # same as the TCP listener: in the session's loop, one block per feed
+            ws.portal.call(workers.forward, "web", b"\n".join(_line(r) for r in _web_rows()))
+            ws.portal.call(workers.forward, "fw", b"\n".join(_line(r) for r in _fw_rows()))
+            ws.send_json({"type": "query", "group": "src_ip"})
+            while True:
+                res = _result(ws, "src_ip")
+                if res["coverage"]["seen"] == 6:
+                    break
+            out["top"] = res
+            ws.send_json({"type": "discard"})
+            _until(ws, "state")
+            out["after_discard"] = len(workers.active)
+
+    res = _talk(talk, seconds=30)
+    assert not res["timed_out"] and "error" not in res, res
+    assert res["started"]["running"] is True and res["kind"] == "WorkerTalker"
+    assert [r["key"] for r in res["top"]["rows"]] == ["10.0.0.2", "10.0.0.1", "10.0.0.3"]
+    assert res["top"]["overload"] is None
+    assert res["after_discard"] == 0
+
+
+def test_short_stalls_are_no_overload():
+    from backend.toptalk import workers
+
+    wt = workers.WorkerTalker(compile_source("src_ip", ["0.0.0.0/0"]), started_at=T0)
+    wt._procs = {"web": None, "fw": None}  # only the names matter here
+    now = 10_000.0
+    # NSS catching up: braked for 90 s, not enough
+    wt._stalls["web"] = workers.deque([(now - 10, 90.0)])
+    assert wt._recent_stall("web", now) == 90.0
+    real = workers.time.monotonic
+    try:
+        workers.time.monotonic = lambda: now
+        assert wt.overload() is None
+        # two feeds apart, neither gets to 2 minutes
+        wt._stalls["fw"] = workers.deque([(now - 5, 100.0)])
+        assert wt.overload() is None
+        # same feed 40 s more: now it is
+        wt._stalls["web"].append((now - 1, 40.0))
+        ov = wt.overload()
+        assert ov is not None and ov["feed"] == "web" and ov["stall_seconds"] == 130.0
+        # what falls out of the 5 minute window doesnt count anymore
+        workers.time.monotonic = lambda: now + 400
+        assert wt.overload() is None
+        # a brake still going counts too, before its over
+        wt._stall_since["fw"] = now + 400 - 150
+        ov = wt.overload()
+        assert ov is not None and ov["feed"] == "fw" and ov["stall_seconds"] == 150.0
+    finally:
+        workers.time.monotonic = real

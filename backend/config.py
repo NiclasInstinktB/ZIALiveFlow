@@ -256,6 +256,10 @@ class Settings(BaseSettings):
     # no sign of life from the browser (tab in the background, nobody clicking) and
     # it stops after this many minutes.
     toptalk_idle_minutes: int = Field(default=15, ge=1, le=240)
+    # Every session counts in processes of its own (one per feed), so on cores of their
+    # own instead of the ingest loop. Off = everything in the main process like before.
+    # Applies from the next session start on.
+    toptalk_processes: bool = True
 
     # ── Self-update (admin backend) ────────────────────────────────
     # Branch the updater pulls from (git fetch + reset --hard origin/<branch>).

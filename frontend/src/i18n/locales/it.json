@@ -709,7 +709,8 @@
       "toptalk_fw_skip": "Top Talker: servizi FW da ignorare",
       "toptalk_slots": "Top Talker: posti per elenco",
       "toptalk_max_sessions": "Top Talker: sessioni max.",
-      "toptalk_idle_minutes": "Top Talker: stop per inattività (min)"
+      "toptalk_idle_minutes": "Top Talker: stop per inattività (min)",
+      "toptalk_processes": "Top Talker: processi dedicati (multi-core)"
     }
   },
   "apiUsers": {
@@ -921,6 +922,7 @@
       "aggregated_one": "{{value}} voce FW è un pacchetto aggregato (aggregate logging, ~15 min). I suoi byte sono distribuiti su 15 minuti, sorgente e destinazione sono solo quelle dell'ultima sessione del pacchetto.",
       "aggregated_many": "{{value}} voci FW sono pacchetti aggregati (aggregate logging, ~15 min). I loro byte sono distribuiti su 15 minuti, sorgente e destinazione sono solo quelle dell'ultima sessione del pacchetto.",
       "aggregated_other": "{{value}} voci FW sono pacchetti aggregati (aggregate logging, ~15 min). I loro byte sono distribuiti su 15 minuti, sorgente e destinazione sono solo quelle dell'ultima sessione del pacchetto.",
+      "overload": "<b>Sovraccarico:</b> il server non riesce più a stare al passo con il conteggio di questa sessione. La ricezione del feed {{feed}} l'ha attesa per <b>{{dur}}</b> negli ultimi {{window}} min, il live flow e l'API dei log sono in ritardo di altrettanto. Non si perde nulla. Una sorgente più ristretta o meno sessioni contemporanee alleggeriscono il carico.",
       "kpiTitle": "Stima: le sessioni FW già attive prima dell'avvio contano solo in proporzione dall'avvio. Il FW registra solo alla fine di una sessione, il web alla fine di ogni richiesta. I totali sono quindi una buona approssimazione, non una misura sul cavo.",
       "kpiHead": "Consumo <b>stimato</b>",
       "kpiSelection": ", selezione",
